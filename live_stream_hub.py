@@ -1,5 +1,12 @@
 """Keep live monitoring independent of individual HTTP viewers and replay."""
 import threading
+import time
+
+# While a camera delivers no new frame (reconnecting, stalled), each viewer receives a bare CRLF this often. The page's
+# stream parser ignores it; writing it lets the server notice a viewer that has gone, so the viewer's request thread
+# is released instead of waiting for frames that may not come (the hosted WSGI server has a fixed thread pool).
+HEARTBEAT_SECONDS = 5.0
+HEARTBEAT = bytes((13, 10))
 
 
 class _LiveSession:
@@ -37,18 +44,25 @@ class _LiveSession:
 
     def subscribe(self):
         sequence = 0
+        idle_since = time.monotonic()
         while True:
             with self.condition:
                 self.condition.wait_for(
                     lambda: self.sequence != sequence or self.done or self.stop_requested, timeout=2)
                 if self.stop_requested:
                     return
-                if self.sequence == sequence:
-                    if self.done:
-                        return
-                    continue
-                sequence, frame = self.sequence, self.latest
-            yield frame
+                frame = None
+                if self.sequence != sequence:
+                    sequence, frame = self.sequence, self.latest
+                elif self.done:
+                    return
+            now = time.monotonic()
+            if frame is not None:
+                idle_since = now
+                yield frame
+            elif now - idle_since >= HEARTBEAT_SECONDS:
+                idle_since = now
+                yield HEARTBEAT
 
 
 class LiveStreamHub:

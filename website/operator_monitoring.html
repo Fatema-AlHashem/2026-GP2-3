@@ -295,7 +295,8 @@ function setDescription(cameraId, text) {
 function describeLive(cameraId, state) {
   const type = cameraPanel(cameraId).dataset.cameraType;
   setDescription(cameraId, `${type} · ${({active: 'Live Monitoring', paused: 'Paused', starting: 'Starting…',
-      offline: 'Offline'})[state] || 'Not Monitoring'}`);
+      offline: 'Offline', reconnecting: 'Reconnecting…', slow: 'Live Monitoring · Slow connection',
+      frozen: 'Live Monitoring · Picture frozen'})[state] || 'Not Monitoring'}`);
 }
 function settingsForm(cameraId, sourceMode) {
   const fd = new FormData();
@@ -684,10 +685,12 @@ async function consumeMonitorStream(instance, url, generation, expectedSource, e
         }
         const reader = response.body.getReader();
         const parser = new EyeceptFrameParser();
+        instance.lastBytesAt = performance.now();
         try {
             for (;;) {
                 const {value, done} = await reader.read();
                 if (done) break;
+                instance.lastBytesAt = performance.now();
                 for (const item of parser.push(value)) {
                     if (generation !== instance.generation || !instance.playing) return;
                     const meta = item.metadata;
@@ -858,10 +861,17 @@ async function checkCameraStatus(cameraId){
         }
         if (status === 'ok') {
             describeLive(cameraId, 'active');
+        } else if (status === 'slow' || status === 'frozen') {
+            // Frames still arrive (late, or the camera app repeats one picture): keep showing them.
+            describeLive(cameraId, status);
+        } else if (status === 'reconnecting') {
+            // A temporary interruption: the server reopens the camera by itself.
+            describeLive(cameraId, 'reconnecting');
+            showCameraOverlay(cameraId, 'Camera connection interrupted. Reconnecting automatically…');
         } else if (status === 'fail') {
             describeLive(cameraId, 'offline');
             updateStrip(cameraId, null);
-            showCameraOverlay(cameraId, 'Camera is offline. Reconnecting…');
+            showCameraOverlay(cameraId, 'Camera is offline. Eyecept keeps trying to reconnect…');
         } else if (status === 'disabled' || status === 'invalid') {
             setDescription(cameraId, `${cameraPanel(cameraId).dataset.cameraType} · ${status === 'disabled' ? 'Disabled' : 'Invalid source'}`);
             showCameraOverlay(cameraId, status === 'disabled' ? 'Camera is disabled' : 'Check Camera Management');
@@ -880,6 +890,19 @@ function checkAllCameraStatuses(){
 }
 
 setInterval(checkAllCameraStatuses, 5000);
+
+// A live stream that delivers no bytes at all (not even the server's 5-second heartbeat) for 20 seconds was dropped
+// somewhere on the way (proxy, tunnel, Wi-Fi): open it again instead of showing a frozen picture.
+setInterval(() => {
+    Object.values(cameraInstances).forEach(instance => {
+        if (!instance.playing || handDebugReplay[instance.id] || replays[instance.id] || !instance.lastBytesAt) return;
+        if (performance.now() - instance.lastBytesAt > 20000) {
+            instance.lastBytesAt = 0;
+            showCameraOverlay(instance.id, 'Live stream stalled. Reconnecting…');
+            loadCamera(instance.id);
+        }
+    });
+}, 5000);
 
 function getCanvasPoint(instance, event){
     const rect = instance.canvas.getBoundingClientRect();
@@ -987,6 +1010,11 @@ function draw(){
             clearTimeout(instance.cameraTimeout);
             hideOfflineOverlay(instance.id);
             const meta = instance.currentFrame.metadata;
+            // Frames are flowing again after an interruption: say so now, not at the next status check.
+            if (meta.source === 'live' && /Offline|Reconnecting/.test(
+                    document.getElementById('source-desc-' + instance.id)?.textContent || '')) {
+                describeLive(instance.id, 'active');
+            }
             updateStrip(instance.id, meta);
             if (meta.source === 'mp4') {
                 const r = replays[instance.id];
@@ -1150,11 +1178,51 @@ async function checkAlerts() {
 checkAlerts();
 setInterval(checkAlerts, 2000);
 
+// Level 3 only: what happened to the SMS for the Field Security Officers (queued, sent, delivered or failed).
+let smsWatch = null;
+function smsText(s) {
+    if (!s.enabled) return 'SMS notifications are turned off for this installation.';
+    if (!s.recipients) return 'No Field Security Officer with a phone number to notify by SMS.';
+    const c = s.counts || {}, n = s.recipients, officers = n === 1 ? 'Field Security Officer' : 'Field Security Officers';
+    const done = (c.delivered || 0) + (c.sent || 0) + (c.accepted || 0);
+    if (c.failed && !done) return `SMS could not be sent (${s.failure || 'gateway error'}).`;
+    if (c.delivered === n) return `SMS delivered to ${n} ${officers}.`;
+    if ((c.delivered || 0) + (c.sent || 0) === n) return `SMS sent to ${n} ${officers}.`;
+    if (done === n) return `SMS accepted by the gateway for ${n} ${officers}; waiting for the phone to send it.`;
+    if (c.failed) return `SMS sent to ${done} of ${n} ${officers}; ${c.failed} failed (${s.failure || 'gateway error'}).`;
+    if (c.retrying || c.checking) return `Sending SMS to ${n} ${officers}… (retrying: ${s.failure || 'gateway not answering'})`;
+    return `Sending SMS to ${n} ${officers}…`;
+}
+function watchSms(alertId) {
+    clearTimeout(smsWatch);
+    const line = document.getElementById("alertSms");
+    line.style.display = "none";
+    const started = Date.now();
+    const poll = async () => {
+        try {
+            const response = await fetch(`/sms_status/${alertId}`, {cache: 'no-store'});
+            if (response.ok) {
+                const s = await response.json();
+                line.innerText = smsText(s);
+                line.style.display = "block";
+                const settled = !s.enabled || !s.recipients || Object.keys(s.counts || {}).every(k =>
+                    ['delivered', 'failed'].includes(k));
+                if (settled) return;
+            }
+        } catch (e) { /* keep the last text; try again */ }
+        if (Date.now() - started < 150000) smsWatch = setTimeout(poll, 2500);
+    };
+    poll();
+}
+
 function showAlert(data){
     document.getElementById("alertModal").style.display = "flex";
     document.getElementById("alertTitle").innerText =
     (Number(data.level) === 2 ? "Level 2 — Notify" : Number(data.level) === 3 ? "Level 3 — Alarm" : data.threat_level + " Threat Detected");
     document.getElementById("alertText").innerText = data.reason;
+    clearTimeout(smsWatch);
+    document.getElementById("alertSms").style.display = "none";
+    if (Number(data.level) === 3 && data.id) watchSms(data.id);
     let sound = document.getElementById("alertSound");
     sound.pause();
     sound.currentTime = 0;
@@ -1267,6 +1335,16 @@ document.addEventListener("DOMContentLoaded", function () {
             margin-top:10px;
             ">
 
+        </p>
+
+        <p
+            id="alertSms"
+            style="
+            display:none;
+            color:#888;
+            font-size:13px;
+            margin-top:6px;
+            ">
         </p>
 
         <button

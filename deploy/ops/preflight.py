@@ -26,8 +26,15 @@ def main():
     os.environ.setdefault("YOLO_OFFLINE", "true")
     import operating_profile as profile
     profile.validate_environment()
-    if not profile.production() or os.getenv("EYECEPT_SMS_ENABLED", "0") != "0":
-        raise RuntimeError("Use the production profile with SMS disabled for this benchmark release")
+    if not profile.production():
+        raise RuntimeError("Use the production profile")
+    if os.getenv("EYECEPT_SMS_ENABLED", "0").lower() in ("1", "true", "yes", "on"):
+        # Level 3 SMS: the Android SMS Gateway must be configured and reachable privately (HTTPS, or a Tailscale
+        # address, whose traffic WireGuard encrypts). Nothing is sent here.
+        from model.query import sms_gateway_settings
+        sms_gateway_settings()
+    elif os.getenv("EYECEPT_SMS_ENABLED", "0").lower() not in ("0", "false", "no", "off", ""):
+        raise RuntimeError("EYECEPT_SMS_ENABLED must be 0 or 1")
     # Validate the same origin and secret constraints as the web worker.
     from flask import Flask
     from website.browser_security import configure_sessions, protect_browser

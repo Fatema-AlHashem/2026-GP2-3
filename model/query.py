@@ -322,10 +322,6 @@ def get_alert(alert_id):
 # EMAIL 
 # =========================
 
-import smtplib
-from email.mime.text import MIMEText
-
-
 def send_email(to_email, code):
     body = f"""Hello,
 
@@ -337,21 +333,9 @@ If you did not request this, please ignore this email.
 
 Eyecept Team
 """
-
-    msg = MIMEText(body)
-    msg['Subject'] = "Eyecept Password Reset Code"
-    smtp_user = os.environ["EMAIL_USER"]
-    smtp_password = os.environ["EMAIL_PASS"]
-    sender = os.environ.get("EMAIL_FROM") or smtp_user
-    msg["From"] = f"Eyecept <{sender}>"
-    msg['To'] = to_email
-
-    smtp_host = os.environ.get("EMAIL_SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.environ.get("EMAIL_SMTP_PORT", "587"))
-    with smtplib.SMTP(smtp_host, smtp_port, timeout=8) as server:
-        server.starttls(context=ssl.create_default_context())
-        server.login(smtp_user, smtp_password)
-        server.send_message(msg)
+    # SMTP as before (Gmail by default), or an HTTPS e-mail API where a host blocks SMTP; see email_delivery.py.
+    from email_delivery import send_message
+    return send_message(to_email, "Eyecept Password Reset Code", body)
 
 
 # =========================
@@ -362,8 +346,23 @@ import requests
 from requests.auth import HTTPBasicAuth
 
 
-def send_sms_gateway(to_phone, message):
-    # Load the installation's private Android gateway configuration at delivery time.
+import ipaddress
+
+# Tailscale addresses: WireGuard encrypts every packet between tailnet devices, so plain HTTP to the phone's own
+# gateway app is private there (the hosted server reaches the phone over the tailnet; 100.100.100.100 is Tailscale's).
+_TAILNET = (ipaddress.ip_network('100.64.0.0/10'), ipaddress.ip_network('fd7a:115c:a1e0::/48'))
+
+
+def _tailnet_address(host):
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in net for net in _TAILNET) and str(address) not in ('100.100.100.100', 'fd7a:115c:a1e0::53')
+
+
+def sms_gateway_settings():
+    """(url, username, password) of the installation's Android SMS Gateway, or RuntimeError."""
     url, username, password = (os.getenv(name) for name in
                                ('SMSGATE_URL', 'SMSGATE_USERNAME', 'SMSGATE_PASSWORD'))
     if not all((url, username, password)):
@@ -371,30 +370,97 @@ def send_sms_gateway(to_phone, message):
     destination = urlsplit(url)
     if (not destination.hostname or destination.username or destination.password or destination.fragment
             or destination.scheme not in ('http', 'https')
-            or (os.getenv('EYECEPT_ENV', 'local').lower() == 'production' and destination.scheme != 'https')):
-        raise RuntimeError('A private HTTPS SMS gateway is required in production')
+            or (os.getenv('EYECEPT_ENV', 'local').lower() == 'production' and destination.scheme != 'https'
+                and not _tailnet_address(destination.hostname))):
+        raise RuntimeError('A private HTTPS or Tailscale SMS gateway is required in production')
+    return url, username, password
+
+
+def send_sms_gateway(to_phone, message, message_id=None):
+    # Load the installation's private Android gateway configuration at delivery time.
+    url, username, password = sms_gateway_settings()
+    payload = {
+        "textMessage": {
+            "text": message
+        },
+        "phoneNumbers": [
+            to_phone
+        ]
+    }
+    if message_id:
+        # The same id on a retry lets the gateway recognise a message it already has (no duplicate SMS).
+        payload["id"] = message_id
     response = requests.post(
         url,
-        json={
-            "textMessage": {
-                "text": message
-            },
-            "phoneNumbers": [
-                to_phone
-            ]
-        },
+        json=payload,
         auth=HTTPBasicAuth(
             username,
             password
         ),
-        timeout=10,
+        timeout=(5, 15),
         allow_redirects=False
     )
 
     if response.is_redirect is True:
         raise RuntimeError("SMS gateway redirection is disabled")
     response.raise_for_status()
+    try:
+        return response.json()
+    except ValueError:
+        return {}
+
+
+def sms_gateway_state(message_id):
+    """The gateway's record of a message (state Pending/Processed/Sent/Delivered/Failed), or None if unknown."""
+    url, username, password = sms_gateway_settings()
+    response = requests.get(url.rstrip('/') + '/' + message_id, auth=HTTPBasicAuth(username, password),
+                            timeout=(5, 10), allow_redirects=False)
+    if response.status_code == 404:
+        return None
+    if response.is_redirect is True:
+        raise RuntimeError("SMS gateway redirection is disabled")
+    response.raise_for_status()
     return response.json()
+
+
+def _sms_delivery_table(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS sms_delivery (
+        alert_id INTEGER NOT NULL, user_id INTEGER NOT NULL, message_id TEXT NOT NULL, status TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0, detail TEXT,
+        updated_at TEXT DEFAULT (datetime('now', '+3 hours')), PRIMARY KEY (alert_id, user_id))""")
+
+
+def claim_sms_delivery(alert_id, user_id):
+    """Reserve the one SMS of this alert for this officer; returns its gateway message id, or None if taken."""
+    message_id = f'eyecept-{alert_id}-{user_id}-{uuid.uuid4().hex[:12]}'
+    with closing(get_connection()) as conn:
+        _sms_delivery_table(conn)
+        claimed = conn.execute("""INSERT OR IGNORE INTO sms_delivery (alert_id, user_id, message_id, status)
+                                  VALUES (?, ?, ?, 'queued')""", (alert_id, user_id, message_id)).rowcount
+        conn.commit()
+    return message_id if claimed else None
+
+
+def update_sms_delivery(alert_id, user_id, status, attempts, detail=None):
+    with closing(get_connection()) as conn:
+        _sms_delivery_table(conn)
+        conn.execute("""UPDATE sms_delivery SET status=?, attempts=?, detail=?, updated_at=datetime('now', '+3 hours')
+                        WHERE alert_id=? AND user_id=?""", (status, attempts, detail, alert_id, user_id))
+        conn.commit()
+
+
+def sms_delivery_summary(alert_id):
+    """What the operator is told about the SMS of one alert."""
+    enabled = os.getenv('EYECEPT_SMS_ENABLED', '0').lower() in ('1', 'true', 'yes', 'on')
+    with closing(get_connection()) as conn:
+        _sms_delivery_table(conn)
+        rows = conn.execute('SELECT status, detail FROM sms_delivery WHERE alert_id=?', (alert_id,)).fetchall()
+    counts = {}
+    for status, _ in rows:
+        counts[status] = counts.get(status, 0) + 1
+    details = sorted({detail for status, detail in rows if status == 'failed' and detail})
+    return {'enabled': enabled, 'recipients': len(rows), 'counts': counts, 'failure': details[0] if details else None,
+            'final': bool(rows) and all(status in ('delivered', 'failed', 'sent', 'accepted') for status, _ in rows)}
     
 def create_camera(
         name,

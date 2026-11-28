@@ -32,6 +32,24 @@ BROWSER_PREFIX = 'browser:'
 BROWSER_SOURCE = re.compile(r'browser:([0-9a-f]{24}):([^\x00-\x1f\x7f]{1,120})')
 
 
+def _setting(name, default, low, high):
+    try:
+        return min(high, max(low, float(os.getenv(name, default))))
+    except ValueError:
+        return float(default)
+
+
+# Network camera timeouts (FFmpeg). A stalled read ends the connection; the capture reconnects in place.
+OPEN_TIMEOUT_MS = int(_setting('EYECEPT_CAMERA_OPEN_TIMEOUT_MS', 4000, 1000, 30000))
+READ_TIMEOUT_MS = int(_setting('EYECEPT_CAMERA_READ_TIMEOUT_MS', 4000, 1000, 30000))
+# Connection health as the interface reports it.
+SLOW_AFTER = 2.5          # seconds without a new frame while the connection is open: 'slow'
+STALE_AFTER = 6.0         # ... longer: the picture is out of date (a read timeout is about to reconnect)
+OFFLINE_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_AFTER', 20, 5, 600)  # an outage this long is reported 'offline'
+FROZEN_AFTER = 8.0        # identical decoded pictures for this long: the camera app is sending a frozen picture
+RECONNECT_DELAYS = (0.5, 1.0, 2.0, 3.0, 5.0)  # between reconnection attempts; the last one repeats
+
+
 def production():
     return os.getenv('EYECEPT_ENV', 'local').lower() == 'production'
 
@@ -343,8 +361,8 @@ def _open_with_frame(source, on_open=None):
         params = ()
     else:
         backends = (cv2.CAP_FFMPEG,)
-        params = ([cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000,
-                   cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000],)
+        params = ([cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, OPEN_TIMEOUT_MS,
+                   cv2.CAP_PROP_READ_TIMEOUT_MSEC, READ_TIMEOUT_MS],)
     for backend in backends:
         capture = cv2.VideoCapture()
         frame = None
@@ -371,10 +389,18 @@ def probe_live_camera(source):
 
 
 class LiveCapture:
-    """One reader owns the device and keeps only its latest decoded frame."""
+    """One reader owns the device and keeps only its latest decoded frame.
+
+    A network or USB camera that stops delivering (a stalled read, a dropped connection, an unplugged device, a camera
+    app that was paused) is reopened in place with a short back-off until it answers again or monitoring stops. The AI
+    pipeline, its identities and its ROI therefore keep running through temporary interruptions, and recovery does not
+    depend on an open browser page. Only one connection to the camera exists at a time: the old connection is released
+    before a new one is opened. A browser camera is never reopened here; its frames simply resume.
+    """
 
     def __init__(self, source, camera_id, report_health):
         self.source = source
+        self.camera_id = camera_id
         self.report_health = report_health
         self.condition = threading.Condition()
         self.stopping = threading.Event()
@@ -382,6 +408,15 @@ class LiveCapture:
         self.latest = None
         self.sequence = 0
         self.capture = None
+        self.lost_since = None        # start of the current outage (monotonic); None while connected
+        self.reported_offline = False
+        self.reconnects = 0
+        self.interval = None          # smoothed seconds between frames
+        self.frozen = False
+        self._signature = None
+        self._signature_since = 0.0
+        self._signature_frames = 0
+        self._frozen_retried = False
         self.thread = threading.Thread(target=self._run, name=f'camera-capture-{camera_id}', daemon=True)
 
     def _opened(self, capture):
@@ -391,25 +426,96 @@ class LiveCapture:
         if self.stopping.is_set():
             capture.interrupt()
 
+    def _check_frozen(self, frame, now):
+        """True once per episode in which the decoded picture stays identical for FROZEN_AFTER seconds (a real camera
+        always shows sensor noise). The frames are still processed; the capture only tries one reconnection."""
+        step_y, step_x = max(1, frame.shape[0] // 24), max(1, frame.shape[1] // 32)
+        signature = hash(frame[::step_y, ::step_x].tobytes())
+        if signature != self._signature:
+            self._signature, self._signature_since, self._signature_frames = signature, now, 1
+            self.frozen = self._frozen_retried = False
+            return False
+        self._signature_frames += 1
+        if not self.frozen and now - self._signature_since >= FROZEN_AFTER and self._signature_frames >= 10:
+            self.frozen = True
+            if not self._frozen_retried:
+                self._frozen_retried = True
+                return True
+        return False
+
+    def _outage(self):
+        now = time.monotonic()
+        with self.condition:
+            if self.lost_since is None:
+                self.lost_since = now
+            report = now - self.lost_since >= OFFLINE_AFTER and not self.reported_offline
+            if report:
+                self.reported_offline = True
+        if report:
+            logging.getLogger(__name__).warning('Camera %s unreachable for %.0f s; still reconnecting',
+                                                self.camera_id, now - self.lost_since)
+            self.report_health('offline')
+
     def _run(self):
+        log = logging.getLogger(__name__)
+        browser = isinstance(self.source, BrowserSource)
         capture = None
+        attempt = 0
         try:
-            started = time.perf_counter()
-            next_health_report = 0
-            capture, frame = _open_with_frame(self.source, self._opened)
-            while frame is not None and not self.stopping.is_set():
-                captured_at = time.monotonic()
-                with self.condition:
-                    self.sequence += 1
-                    self.latest = (self.sequence, frame, captured_at, time.perf_counter() - started)
-                    self.condition.notify_all()
-                if captured_at >= next_health_report:
-                    self.report_health('online')
-                    next_health_report = captured_at + 10
+            while not self.stopping.is_set():
                 started = time.perf_counter()
-                frame = _read_frame(capture)
+                capture, frame = _open_with_frame(self.source, self._opened)
+                if frame is None:
+                    capture = None
+                    if browser:
+                        break  # monitoring stopped, or another worker took over this browser camera
+                    self._outage()
+                    if self.stopping.wait(RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]):
+                        break
+                    attempt += 1
+                    continue
+                connected_at = time.monotonic()
+                with self.condition:
+                    outage = None if self.lost_since is None else time.monotonic() - self.lost_since
+                    if outage is not None:
+                        self.reconnects += 1
+                    self.lost_since, self.reported_offline, self.interval = None, False, None
+                if outage is not None:
+                    log.info('Camera %s reconnected after %.1f s', self.camera_id, outage)
+                next_health_report = 0
+                previous = None
+                while frame is not None and not self.stopping.is_set():
+                    captured_at = time.monotonic()
+                    with self.condition:
+                        self.sequence += 1
+                        self.latest = (self.sequence, frame, captured_at, time.perf_counter() - started)
+                        if previous is not None:
+                            gap = captured_at - previous
+                            self.interval = gap if self.interval is None else 0.8 * self.interval + 0.2 * gap
+                        self.condition.notify_all()
+                    previous = captured_at
+                    if captured_at >= next_health_report:
+                        self.report_health('online')
+                        next_health_report = captured_at + 10
+                    if not browser and self._check_frozen(frame, captured_at):
+                        log.warning('Camera %s sends a frozen picture; reconnecting once', self.camera_id)
+                        break
+                    started = time.perf_counter()
+                    frame = _read_frame(capture)
+                if browser or self.stopping.is_set():
+                    break
+                released, capture = capture, None
+                released.release()  # the stalled connection is closed before the camera is opened again
+                self._outage()
+                if time.monotonic() - connected_at < 2.0:
+                    # A camera that drops every connection at once is not hammered with new connections.
+                    if self.stopping.wait(RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]):
+                        break
+                    attempt += 1
+                else:
+                    attempt = 0
         except Exception:
-            logging.getLogger(__name__).exception('Live capture failed')
+            log.exception('Live capture failed')
         finally:
             try:
                 if capture is not None:
@@ -440,11 +546,29 @@ class LiveCapture:
             return (self.latest if self.sequence != sequence else None), self.ended
 
     def status(self):
+        """'online', 'slow' (frames arrive late or rarely), 'frozen' (the camera repeats one picture),
+        'reconnecting' (a temporary interruption is being recovered), 'offline' (unreachable for OFFLINE_AFTER
+        seconds, still retrying, or stopped) or 'checking' (the first connection is being opened)."""
         with self.condition:
             if self.ended or self.stopping.is_set():
                 return 'offline'
-            if self.latest is None:
-                if isinstance(self.source, BrowserSource) and not browser_frames.connected(self.source.link):
+            now = time.monotonic()
+            if isinstance(self.source, BrowserSource):
+                if not browser_frames.connected(self.source.link):
                     return 'offline'
+                if self.latest is None:
+                    return 'checking'
+                age = now - self.latest[2]
+                return 'online' if age < SLOW_AFTER else 'slow' if age < STALE_AFTER else 'reconnecting'
+            if self.lost_since is not None:
+                return 'offline' if now - self.lost_since >= OFFLINE_AFTER else 'reconnecting'
+            if self.latest is None:
                 return 'checking'
-            return 'online' if time.monotonic() - self.latest[2] < 6 else 'offline'
+            age = now - self.latest[2]
+            if age >= STALE_AFTER:
+                return 'reconnecting'
+            if self.frozen:
+                return 'frozen'
+            if age >= SLOW_AFTER or (self.interval is not None and self.interval > 0.75):  # under ~1.3 fps
+                return 'slow'
+            return 'online'

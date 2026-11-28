@@ -85,6 +85,7 @@ from model.query import (
     get_security_fields,
     log_sms, send_sms_gateway,
 )
+from sms_delivery import queue_level3_sms
 
 # A/B debugging: selection is per camera; no hand backend runs concurrently.
 hand_debug_settings = {}
@@ -222,15 +223,11 @@ def publish_hand_alert(replay_mode, **alert):
             return None
         alert_id = create_alert(**alert)
         if alert_id is not None and alert['level'] == 3 and ENABLE_SMS_ALERTS:
-            for user_id, phone in get_security_fields():
-                if not phone:
-                    continue
-                try:
-                    send_sms_gateway(normalize_saudi_number(phone), alert['reason'])
-                    log_sms(alert_id, user_id, alert['reason'])
-                except Exception as exc:
-                    # The local alert has already been delivered. Never expose gateway details.
-                    print(f'[SMS] delivery failed for alert {alert_id}: {type(exc).__name__}', flush=True)
+            # The local alert has already been delivered. The SMS goes out from a background sender (one message
+            # per officer per alert, bounded retries), so a slow or unreachable gateway never pauses this camera.
+            recipients = [(user_id, normalize_saudi_number(phone)) for user_id, phone in get_security_fields() if phone]
+            queued = queue_level3_sms(alert_id, recipients, alert['reason'])
+            print(f'[SMS] alert {alert_id}: queued for {queued} Field Security Officer(s)', flush=True)
         return alert_id
     return None
 

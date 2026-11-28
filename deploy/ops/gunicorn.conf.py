@@ -7,7 +7,9 @@ import os
 bind = os.environ.get("EYECEPT_BIND", "unix:/run/eyecept/http.sock")
 workers = 1
 worker_class = "gthread"
-threads = 16
+# Every open live view and every browser-webcam upload in flight holds a thread for its duration. With 16 threads a
+# few cameras, viewers and reconnecting pages could use them all (requests then queue and cameras look offline).
+threads = int(os.environ.get("EYECEPT_HTTP_THREADS", "64"))
 timeout = 120
 graceful_timeout = 30
 umask = 0o007

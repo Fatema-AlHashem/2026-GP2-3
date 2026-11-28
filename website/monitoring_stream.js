@@ -10,6 +10,10 @@
       this.buffer = data;
       const frames = [];
       for (;;) {
+        // Bare CRLFs between parts are the server's keep-alive heartbeat while a camera reconnects.
+        let skip = 0;
+        while (skip < this.buffer.length && (this.buffer[skip] === 13 || this.buffer[skip] === 10)) skip++;
+        if (skip) this.buffer = this.buffer.slice(skip);
         let split = -1;
         for (let i = 0; i + 3 < this.buffer.length; i++) {
           if (this.buffer[i] === 13 && this.buffer[i+1] === 10 &&

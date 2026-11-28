@@ -515,8 +515,12 @@ def register_routes(app):
                     try:
                         if code is not None:
                             send_email(email, code)
-                    except Exception:
-                        app.logger.warning('Password recovery email delivery failed')
+                    except Exception as exc:
+                        # The transport and error type only (for example "smtp: SMTPAuthenticationError 535"):
+                        # never the address, the code or a credential.
+                        app.logger.warning('Password recovery email delivery failed: %s',
+                                           str(exc)[:300] if type(exc).__name__ == 'DeliveryError'
+                                           else type(exc).__name__)
                     finally:
                         mail_slots.release()
 
@@ -1230,6 +1234,19 @@ def register_routes(app):
                     'gpu_failure': execution_backends.camera_failure(camera_id)}
 
         return live_stream_hub.configure(camera_id, observe)
+
+    @app.route('/sms_status/<int:alert_id>')
+    def sms_status(alert_id):
+        """What happened to the SMS of one Level 3 alert (shown to the operator in the alert pop-up)."""
+        if not is_login() or not (is_operator() or is_admin()):
+            return {'status': 'forbidden'}, 403
+        alert = get_alert(alert_id)
+        if not alert:
+            return {'status': 'fail'}, 404
+        from model.query import sms_delivery_summary
+        summary = sms_delivery_summary(alert_id)
+        summary['level'] = alert[1]
+        return summary
 
     @app.route('/api/execution_backends')
     def execution_backends_report():

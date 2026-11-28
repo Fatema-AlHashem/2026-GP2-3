@@ -23,7 +23,7 @@ There are **two ways to evaluate Eyecept**. Examiners only need the first.
 - **Final Monitoring page:** one card per camera, each with its own live stream and its own MP4 analysis, so live cameras and uploaded videos are processed independently; compact identity strip under each video.
 - **MP4 analysis:** upload a file, the region of interest (ROI) is applied automatically, progress is shown, the annotated MP4 can be saved and downloaded.
 - **Camera sources:** IP cameras (host names, credentials and stream paths are detected when you register the camera), USB cameras and **browser USB webcams** (the browser of the person using the site streams its webcam to the server).
-- Password reset and alert e-mails over SMTP (Brevo on the hosted site); optional SMS.
+- Password-reset e-mails through a configurable transport: SMTP or an HTTPS e-mail API (Resend, Brevo, Mailjet, SMTP2GO, MailerSend, ...), with automatic fall-back between providers; optional Level 3 SMS through the Android SMS Gateway, sent in the background so cameras never wait.
 
 | Role | Can do |
 |---|---|
@@ -124,12 +124,15 @@ Double-click **`run_project.bat`** (or run `python main.py`). The launcher is po
 Create a file named `.env` in the project folder (never commit it). All settings are optional.
 
 ```
-EMAIL_USER=<SMTP login>              # password-reset and alert e-mails
-EMAIL_PASS=<SMTP password / app password>
-EMAIL_FROM=<sender address>          # optional, defaults to EMAIL_USER
-EMAIL_SMTP_HOST=smtp.gmail.com       # default; the hosted site uses a Brevo relay (smtp-relay.brevo.com)
-EMAIL_SMTP_PORT=587                  # default
-SMSGATE_URL=...  SMSGATE_USERNAME=...  SMSGATE_PASSWORD=...   # optional SMS
+EMAIL_PROVIDERS=resend               # order of transports to try: resend, brevo, mailjet, smtp2go, mailersend, smtp, ...
+RESEND_API_KEY=<key>                 # or BREVO_API_KEY / MAILJET_API_KEY + MAILJET_SECRET_KEY / ... (one per provider)
+EMAIL_FROM=<verified sender address> # the sender verified with the provider
+EMAIL_USER=<SMTP login>              # only for EMAIL_PROVIDERS=smtp
+EMAIL_PASS=<SMTP password>
+EMAIL_SMTP_HOST=<SMTP host>          # default smtp.gmail.com
+EMAIL_SMTP_PORT=587,465              # fall-back ports
+EYECEPT_SMS_ENABLED=1                # Level 3 SMS (default off)
+SMSGATE_URL=...  SMSGATE_USERNAME=...  SMSGATE_PASSWORD=...   # Android SMS Gateway: local server, Tailscale address or cloud API
 EYECEPT_FIELD_INITIAL_PASSWORD=<initial password for Field users>
 ```
 Without e-mail settings the system still works; only password-reset codes and e-mail alerts are unavailable.

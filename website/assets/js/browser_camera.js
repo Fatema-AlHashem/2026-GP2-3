@@ -155,16 +155,24 @@
 
         upload(blob) {
             this.inFlight += 1;
+            // A frame that has not arrived within 8 s is abandoned, so a stalled connection cannot hold every upload
+            // slot and silently stop the stream.
+            const signal = window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
             fetch(`/browser_camera/${this.camera.link}/frame`, {
-                method: 'POST', body: blob, cache: 'no-store', credentials: 'same-origin',
+                method: 'POST', body: blob, cache: 'no-store', credentials: 'same-origin', signal,
                 headers: {'Content-Type': 'image/jpeg', 'X-Eyecept-Camera': '1', 'X-Frame-Time': String(Date.now())},
             })
-                .then(response => response.ok ? response.json() : {want: false})
+                .then(response => {
+                    // Only the server's answer ends streaming: "not wanted", or this browser is not (or no longer)
+                    // linked to the camera. A gateway error or a busy server is temporary: keep sending.
+                    if (response.ok) return response.json();
+                    return {want: ![401, 403, 404, 409].includes(response.status)};
+                })
                 .then(reply => {
                     if (reply.want) this.sent += 1;
                     else this.stop();
                 })
-                .catch(() => {})  // a dropped connection: the next frame tries again
+                .catch(() => {})  // a dropped or timed-out connection: the next frame tries again
                 .finally(() => { this.inFlight -= 1; });
         }
 
