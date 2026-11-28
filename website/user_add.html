@@ -19,6 +19,7 @@
 
     <div class="frm_submit_wrap">
         <form method="POST" action="/user_add">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="row">
 
@@ -32,11 +33,11 @@
                         <select name="role"  id="role" class="form-control" required>
                             <option value="" disabled selected>Select type</option>
 
-                            <option value="Security Operator" {% if role=="Security Operator" %}selected{% endif %}>
+                            <option value="Security Operator" {% if form_role=="Security Operator" %}selected{% endif %}> 
                                 Security Operator
                             </option>
 
-                            <option value="Security Field" {% if role=="Security Field" %}selected{% endif %}>
+                            <option value="Security Field" {% if form_role=="Security Field" %}selected{% endif %}> 
                                 Security Field
                             </option>
                         </select>
@@ -79,7 +80,8 @@
                "
 
                oninput="
-                    const pattern = /^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
+                    const pattern =
+/^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@(gmail|outlook|hotmail|yahoo)\.(com|net)$/i;
 
                     if (this.value.trim() === '') {
                         this.setCustomValidity('Please fill out this field.');
@@ -91,6 +93,9 @@
                         this.setCustomValidity('');
                     }
                ">
+               <small class="text-muted">
+    Example: ali.eyecept@gmail.com | Allowed: Gmail, Outlook, Hotmail, Yahoo (.com or .net)
+</small>
     </div>
 </div>
 
@@ -99,13 +104,16 @@
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>
-                            Password <span class="text-danger">*</span>
+                            Password <span id="passwordStar" class="text-danger">*</span>
                         </label>
 
                         <input name="password" id="password" type="password" class="form-control"
                             pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}"
                             required
-                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character">
+                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character"
+                            onpaste="return false"
+                            oncopy="return false"
+                            oncut="return false" >
 
                     </div>
                 </div>
@@ -113,14 +121,18 @@
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>
-                            Confirm Password <span class="text-danger">*</span>
+                            Confirm Password <span id="confirmPasswordStar" class="text-danger">*</span>
                         </label>
 
 
                         <input name="re_password" id="re_password" type="password" class="form-control"
                             pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}"
                             required
-                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character">
+                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character"
+                            onpaste="return false"
+                            oncopy="return false"
+                            oncut="return false" >
+
                     </div>
                 </div>
 
@@ -185,8 +197,13 @@ const roleSelect = document.getElementById("role");
 const passwordInput = document.getElementById("password");
 const confirmPasswordInput = document.getElementById("re_password");
 
+const passwordStar = document.getElementById("passwordStar");
+const confirmPasswordStar = document.getElementById("confirmPasswordStar");
+
 function handlePasswordLock() {
+
     if (roleSelect.value === "Security Field") {
+
         passwordInput.value = "";
         confirmPasswordInput.value = "";
 
@@ -195,17 +212,31 @@ function handlePasswordLock() {
 
         passwordInput.required = false;
         confirmPasswordInput.required = false;
+
+        passwordStar.style.display = "none";
+        confirmPasswordStar.style.display="none";
+
     } else {
+
         passwordInput.disabled = false;
         confirmPasswordInput.disabled = false;
 
         passwordInput.required = true;
         confirmPasswordInput.required = true;
+
+        passwordStar.style.display = "inline";
+        confirmPasswordStar.style.display="inline";
     }
 }
 
 roleSelect.addEventListener("change", handlePasswordLock);
 handlePasswordLock();
+
+
+
+
+
+
 </script>
 
 {% endblock %}

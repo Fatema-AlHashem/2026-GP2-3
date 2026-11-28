@@ -22,6 +22,7 @@
     {% endif %}
 
     <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <div class="form-group mb-3">
             <label>Camera Name</label>
@@ -64,9 +65,17 @@
             id="source"
             type="text"
             class="form-control"
-            value="{{ camera[2] }}"
+            value="{{ camera_display(camera[2]) }}"
             placeholder="192.168.1.5:8080 or 0"
             required>
+        {% if browser_cameras %}
+        <select name="source" id="sourceDevice" class="form-control" style="display:none" disabled required>
+            {% if camera[3] == 'usb' and (camera[2] or '').startswith('browser:') %}
+            <option value="current" selected>{{ camera_display(camera[2]) }}</option>
+            {% endif %}
+        </select>
+        <input type="hidden" name="source_label" id="sourceLabel" disabled>
+        {% endif %}
 
         <small id="sourceHint" class="text-muted">
             IP format: 192.168.1.5:8080
@@ -74,25 +83,19 @@
         
     </div>
 
+       
+
         <div class="form-group mb-3">
             <label>Status</label>
 
-            <select
-                name="status"
-                class="form-control">
-
-                <option value="online"
-                    {% if camera[4] == 'online' %}selected{% endif %}>
-                    Online
-                </option>
-
-                <option value="offline"
-                    {% if camera[4] == 'offline' %}selected{% endif %}>
-                    Offline
-                </option>
-
-            </select>
+            <input
+                id="cameraStatus"
+                type="text"
+                class="form-control"
+                value="Checking..."
+                readonly>
         </div>
+       
 
         <div class="form-group mb-4">
             <label>Active</label>
@@ -131,43 +134,71 @@ const cameraType = document.getElementById("camera_type");
 const sourceInput = document.getElementById("source");
 const sourceHint = document.getElementById("sourceHint");
 
-function validateSource() {
-    const value = sourceInput.value;
-
-    if (cameraType.value === "usb") {
-        sourceInput.value = value.replace(/[^0-9]/g, '');
-
-        sourceHint.innerText = "USB cameras only allow numbers like: 0, 1, 2";
-
-        if (/^\d+$/.test(sourceInput.value)) {
-            sourceInput.setCustomValidity("");
-        } else {
-            sourceInput.setCustomValidity("USB cameras only allow numbers");
+// Hosted server: a USB camera is chosen by name from this computer's cameras (no index, no preview).
+const deviceSelect = document.getElementById("sourceDevice");
+const sourceLabel = document.getElementById("sourceLabel");
+function updateSourceHint() {
+    const usb = cameraType.value === "usb";
+    sourceInput.placeholder = usb ? "0" : "192.168.1.5:8080";
+    sourceHint.textContent = usb ? "USB device index, for example 0 or 1"
+        : "IP Webcam address and port, or a full HTTP(S) or RTSP stream URL";
+    if (!deviceSelect) return;
+    const listed = usb;
+    sourceInput.style.display = listed ? "none" : "";
+    sourceInput.disabled = listed;
+    deviceSelect.style.display = listed ? "" : "none";
+    deviceSelect.disabled = sourceLabel.disabled = !listed;
+    if (!listed) return;
+    sourceHint.textContent = "Cameras connected to this computer. Keep an Eyecept page open here while it is monitored.";
+    if (!deviceSelect.querySelector('option[value="current"]')) {
+        listComputerCameras();
+        return;
+    }
+    // The saved camera stays selected; this computer's cameras are listed when the list is opened.
+    deviceSelect.addEventListener("focus", listComputerCameras, {once: true});
+    navigator.permissions?.query({name: "camera"}).then(s => s.state === "granted" && listComputerCameras(), () => {});
+}
+let listingCameras = null;
+function listComputerCameras() {
+    listingCameras = listingCameras || (async () => {
+        try {
+            if (!window.eyeceptListCameras) throw new Error("unsupported");
+            if (!(await window.eyeceptListCameras(deviceSelect, sourceLabel))) {
+                sourceHint.textContent = "No camera was found on this computer.";
+            }
+        } catch (e) {
+            sourceHint.textContent = e.message === "unsupported" ? "This browser cannot list cameras."
+                : "Allow camera access for this site in the browser to list this computer's cameras.";
+        } finally {
+            listingCameras = null;
         }
+    })();
+    return listingCameras;
+}
 
-    } else {
-        sourceInput.value = value.replace(/[^0-9.:]/g, '');
+cameraType.addEventListener("change", updateSourceHint);
+updateSourceHint();
 
-        sourceHint.innerText = "IP format: 192.168.1.5:8080";
-
-        const ipPattern =
-            /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}:(\d{2,5})$/;
-
-        if (sourceInput.value === "" || ipPattern.test(sourceInput.value)) {
-            sourceInput.setCustomValidity("");
-        } else {
-            sourceInput.setCustomValidity("Invalid IP format. Example: 192.168.1.5:8080");
-        }
+let checkingStatus = false;
+async function updateCameraStatus() {
+    if (checkingStatus) return;
+    checkingStatus = true;
+    const input = document.getElementById("cameraStatus");
+    try {
+        const response = await fetch("/camera_status/{{ camera[0] }}", {cache: "no-store"});
+        if (!response.ok) throw new Error();
+        const {status} = await response.json();
+        input.value = {ok:"Online", fail:"Offline", disabled:"Disabled",
+            invalid:"Invalid source", checking:"Checking..."}[status] || "Status unavailable";
+    } catch {
+        input.value = "Status unavailable";
+    } finally {
+        checkingStatus = false;
     }
 }
 
-cameraType.addEventListener("change", function () {
-    sourceInput.value = "";
-    validateSource();
-});
-
-sourceInput.addEventListener("input", validateSource);
-validateSource();
+updateCameraStatus();
+setInterval(updateCameraStatus, 5000);
 </script>
 
 {% endblock %}

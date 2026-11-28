@@ -1,0 +1,46 @@
+{
+  "behaviour_learning/models/rtmpose_m_body7_256x192.onnx": {
+    "bytes": 54330655,
+    "sha256": "5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c"
+  },
+  "botsort_eyecept.yaml": {
+    "bytes": 253,
+    "sha256": "59aa82f07871a38cf9fa7e6ef4dd52b80d936eeb953a74d3253e266bb91a2063"
+  },
+  "converted_models/directmhp_s_openvino/model.bin": {
+    "bytes": 24721948,
+    "sha256": "5fd85fd88b8af87fae8ace5ab67d86488219fad16d3daad0240aa3544973b203"
+  },
+  "converted_models/directmhp_s_openvino/model.xml": {
+    "bytes": 612253,
+    "sha256": "2d460142b5579f0633eed8796ce2d2e34892a077865d3eac81ccdf22cad8face"
+  },
+  "hand_models/weights/yolov9_e_wholebody28_post_0100_1x3x480x640.onnx": {
+    "bytes": 229587029,
+    "sha256": "4f226c70b015caac7eb523d3076333dec9a07943c3229fadaa09fc35b5111651"
+  },
+  "head_models/weights/agora_s_1280_e300_t40_lw010_best.pt": {
+    "bytes": 25279813,
+    "sha256": "90d5f0ad7acc303c1fe2a74910b9476ce893345998d14daa52d039bb9caaf075"
+  },
+  "osnet_x1_0_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip_jitter.pth": {
+    "bytes": 17273805,
+    "sha256": "48df972f72887b95cf3b43b3a07c3a7d2398381aea0f9cae64a7ef11d512b727"
+  },
+  "pose_landmarker_lite.task": {
+    "bytes": 5777746,
+    "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+  },
+  "third_party/DirectMHP/Arial.ttf": {
+    "bytes": 773236,
+    "sha256": "525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9"
+  },
+  "yolo26n-cls.pt": {
+    "bytes": 5786434,
+    "sha256": "0dd6f8dbc448870ac98a3cbb7156f923f7ce21fed3755d4019169ffffd279e81"
+  },
+  "yolov8n.pt": {
+    "bytes": 6549796,
+    "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+  }
+}

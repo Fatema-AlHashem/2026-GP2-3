@@ -1,0 +1,74 @@
+{% from "layouts/timestamp.html" import timestamp as format_timestamp -%}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="/assets/css/timestamp.css" rel="stylesheet">
+  <title>{% if alert_id is defined and alert_id is not none %}Alert #{{ alert_id }}{% else %}Evidence clip{% endif %} | Eyecept</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #0b1017;
+      color: #f2f5f9;
+      font: 1rem/1.45 system-ui, sans-serif;
+    }
+    .player-page { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem 1.5rem;
+      flex-wrap: wrap;
+      padding: .75rem clamp(.75rem, 3vw, 1.5rem);
+      border-bottom: 1px solid #323f50;
+    }
+    h1 { margin: 0; font-size: 1.125rem; }
+    p { margin: .25rem 0 0; color: #bdc8d6; }
+    a { color: #acd0ff; text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid #acd0ff; outline-offset: 4px; }
+    .download {
+      padding: .5rem .85rem;
+      border: 1px solid #60738c;
+      border-radius: .4rem;
+      color: #f2f5f9;
+      font-weight: 600;
+    }
+    main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; background: #000; }
+    video { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .problem { padding: 1.25rem; }
+    #playback-error { margin: 0; }
+    .retry { display: inline-block; margin-top: .65rem; }
+  </style>
+</head>
+<body{% if not problem %} class="player-page"{% endif %}>
+  {% if problem %}
+    <section class="problem" aria-labelledby="clip-title">
+      <h1 id="clip-title">Evidence clip</h1>
+      <p>{{ problem }}</p>
+      <a class="retry" href="">Try again</a>
+    </section>
+  {% else %}
+    <header>
+      <div>
+        <h1 id="clip-title">{% if alert_id is not none %}Alert #{{ alert_id }}{% else %}Appearance clip{% endif %}</h1>
+        <p>{{ format_timestamp(timestamp, camera=camera_name, seconds=true) }}</p>
+        {% if recovered %}<p>Recovered footage from an interrupted recording</p>{% endif %}
+      </div>
+      <a class="download" href="{{ download_url }}">Download Clip</a>
+    </header>
+    <main>
+      <video id="clip" controls playsinline preload="metadata" src="{{ media_url }}" aria-labelledby="clip-title"></video>
+      <p id="playback-error" class="problem" role="alert" hidden>Playback failed. <a href="">Reload the clip</a> to try again.</p>
+    </main>
+    <script>
+      const clip = document.getElementById('clip');
+      const error = document.getElementById('playback-error');
+      clip.addEventListener('error', () => { error.hidden = false; });
+      if (clip.error) error.hidden = false;
+    </script>
+  {% endif %}
+</body>
+</html>

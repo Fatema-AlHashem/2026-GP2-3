@@ -1,0 +1,9 @@
+# /etc/wireguard/eyecept.conf on the VM. Mode 0600. Replace the example keys and addresses.
+[Interface]
+Address = 10.77.0.1/24
+ListenPort = 51820
+PrivateKey = CLOUD_PRIVATE_KEY
+
+[Peer]
+PublicKey = VENUE_PUBLIC_KEY
+AllowedIPs = 10.77.0.2/32, 192.168.50.21/32, 192.168.50.22/32, 192.168.50.23/32

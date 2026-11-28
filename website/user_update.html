@@ -19,10 +19,9 @@
 
     <div class="frm_submit_wrap">
         <form method="POST" action="/user_update/{{ user[0] }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="row">
-
-                <!-- ROLE -->
 
                 <div class="col-md-6">
                     <div class="form-group">
@@ -43,9 +42,6 @@
                     </div>
                 </div>
 
-
-
-                <!-- NAME -->
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>
@@ -57,126 +53,123 @@
                     </div>
                 </div>
 
-
-                <!-- EMAIL -->
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>
                             Email 
                         </label>
 
-      <input type="text"
-       name="email"
-       class="form-control"
-       placeholder="Email Address"
-       required
-       value="{{ user[2] }}"
+                        <input type="text"
+                            name="email"
+                            class="form-control"
+                            placeholder="Email Address"
+                            required
+                            value="{{ user[2] }}"
 
-       oninvalid="
-            if (this.value.trim() === '') {
+                            oninvalid="
+                                if (this.value.trim() === '') {
 
-                this.setCustomValidity('Please fill out this field.');
+                                    this.setCustomValidity('Please fill out this field.');
 
-            } else {
+                                } else {
 
-                this.setCustomValidity(
-                    'Email must contain .eyecept before @ like: ali.eyecept@gmail.com'
-                );
-            }
-       "
+                                    this.setCustomValidity(
+                                        'Email must contain .eyecept before @ like: ali.eyecept@gmail.com'
+                                    );
+                                }
+                            "
 
-       oninput="
-            const pattern =
-          /^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
+                            oninput="
+                                const pattern =
+/^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@(gmail|outlook|hotmail|yahoo)\.(com|net)$/i;
 
-            if (this.value.trim() === '') {
+                                if (this.value.trim() === '') {
 
-                this.setCustomValidity('Please fill out this field.');
+                                    this.setCustomValidity('Please fill out this field.');
 
-            }
-            else if (!pattern.test(this.value)) {
+                                }
+                                else if (!pattern.test(this.value)) {
 
-                this.setCustomValidity(
-                    'Email must contain .eyecept before @ like: ali.eyecept@gmail.com'
-                );
+                                    this.setCustomValidity(
+                                        'Email must contain .eyecept before @ like: ali.eyecept@gmail.com'
+                                    );
 
-            }
-            else {
+                                }
+                                else {
 
-                this.setCustomValidity('');
-            }
-       ">
+                                    this.setCustomValidity('');
+                                }
+                            ">
+                            <small class="text-muted">
+    Example: ali.eyecept@gmail.com | Allowed: Gmail, Outlook, Hotmail, Yahoo (.com or .net)
+</small>
 
                     </div>
                 </div>
 
-
-
-                <!-- PASSWORD -->
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>Password</label>
-                        <input name="password" type="password" class="form-control"
-                            pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}"
-                            placeholder="Leave empty if no change"
-                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character">
 
-
+                        <input 
+                            type="password" 
+                            class="form-control"
+                            placeholder="Admin cannot change user password"
+                            disabled>
                     </div>
                 </div>
 
-                <!-- PHONE -->
                 <div class="col-md-6">
                     <div class="form-group">
                         <label>Phone</label>
 
-    <input
-    name="phone"
-    type="text"
-    class="form-control"
-    minlength="10"
-    maxlength="10"
-    inputmode="numeric"
-    value="{{ user[5] or '' }}"
-    required
+                        <input
+                            name="phone"
+                            type="text"
+                            class="form-control"
+                            minlength="10"
+                            maxlength="10"
+                            inputmode="numeric"
+                            value="{{ user[5] or '' }}"
+                            required
 
-    oninvalid="
-        this.setCustomValidity(
-            'Phone number must start with 05 and be exactly 10 digits'
-        )
-    "
+                            oninvalid="
+                                this.setCustomValidity(
+                                    'Phone number must start with 05 and be exactly 10 digits'
+                                )
+                            "
 
-    oninput="
-        this.setCustomValidity('');
+                            oninput="
+                                this.setCustomValidity('');
 
-        this.value = this.value.replace(/\D/g,'');
+                                this.value = this.value.replace(/\D/g,'');
 
-        if (
-            this.value.length > 0 &&
-            !this.value.startsWith('05')
-        ) {
+                                if (
+                                    this.value.length > 0 &&
+                                    !this.value.startsWith('05')
+                                ) {
 
-            this.setCustomValidity(
-                'Phone number must start with 05 and be exactly 10 digits'
-            );
+                                    this.setCustomValidity(
+                                        'Phone number must start with 05 and be exactly 10 digits'
+                                    );
 
-        }
-        else if (
-            this.value.length > 0 &&
-            this.value.length < 10
-        ) {
+                                }
+                                else if (
+                                    this.value.length > 0 &&
+                                    this.value.length < 10
+                                ) {
 
-            this.setCustomValidity(
-                'Phone number must start with 05 and be exactly 10 digits'
-            );
+                                    this.setCustomValidity(
+                                        'Phone number must start with 05 and be exactly 10 digits'
+                                    );
 
-        }
-        else {
+                                }
+                                else {
 
-            this.setCustomValidity('');
-        }
-    "
->
+                                    this.setCustomValidity('');
+                                }
+                            "
+                        >
                     </div>
                 </div>
 

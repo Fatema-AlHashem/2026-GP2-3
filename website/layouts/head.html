@@ -4,11 +4,15 @@
     <meta charset="utf-8" />
     <meta name="author" content="Themezhub" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script src="/assets/js/browser_security.js"></script>
+    {% if browser_cameras %}<script src="/assets/js/browser_camera.js" defer></script>{% endif %}
     <title>Eyecept</title>
 
     <link href="/assets/css/styles.css" rel="stylesheet">
     <link href="/assets/css/multi_select.css" rel="stylesheet">
     <link href="/assets/css/custom.css" rel="stylesheet">
+    <link href="/assets/css/timestamp.css" rel="stylesheet">
 </head>
 
 <body class="yellow-skin">

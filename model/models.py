@@ -1,12 +1,14 @@
-import sqlite3
-from datetime import datetime
-from db import get_connection
-import hashlib
-import uuid
-
-
-def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+import os
+if __package__:
+    from .db import get_connection
+    from .account_security import EMAIL, hash_password, install_schema
+else:
+    # Support the historical "python model/models.py" setup command.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from model.db import get_connection
+    from model.account_security import EMAIL, hash_password, install_schema
 
 
 def create_tables():
@@ -31,7 +33,7 @@ def create_tables():
         name TEXT NOT NULL,
         source TEXT,
         camera_type TEXT,
-        status TEXT DEFAULT 'online',
+        status TEXT DEFAULT 'unchecked',
         is_active INTEGER DEFAULT 1,
         last_seen TEXT
     )
@@ -59,7 +61,7 @@ def create_tables():
         alert_id INTEGER,
         user_id INTEGER,
         message TEXT,
-sent_at TEXT DEFAULT (datetime('now', '+3 hours'))
+        sent_at TEXT DEFAULT (datetime('now', '+3 hours')),
         FOREIGN KEY (alert_id) REFERENCES alerts(id),
         FOREIGN KEY (user_id) REFERENCES users(id)
     )
@@ -85,30 +87,32 @@ sent_at TEXT DEFAULT (datetime('now', '+3 hours'))
     )
     """)
 
+    install_schema(conn)
     conn.commit()
     conn.close()
 
 
 def init_defaults():
     conn = get_connection()
+    conn.execute("BEGIN IMMEDIATE")
     cursor = conn.cursor()
 
     cursor.execute("SELECT * FROM users WHERE role = 'Admin'")
     admin = cursor.fetchone()
 
     if not admin:
-        cursor.execute(
-            """
-            INSERT INTO users (name, email, password, role)
-            VALUES (?, ?, ?, ?)
-            """,
-            (
-                "Eyecept admins",
-                "admin@eyecept.com",
-                hash_password("12345678"),
-                "Admin",
-            ),
-        )
+        email = os.environ.get('EYECEPT_BOOTSTRAP_EMAIL', '')
+        password = os.environ.get('EYECEPT_BOOTSTRAP_PASSWORD', '')
+        if not EMAIL.fullmatch(email):
+            conn.close()
+            raise ValueError('Set EYECEPT_BOOTSTRAP_EMAIL to a valid Eyecept administrator email.')
+        try:
+            encoded = hash_password(password)
+        except ValueError:
+            conn.close()
+            raise
+        cursor.execute("INSERT INTO users(name,email,password,role) VALUES(?,?,?,'Admin')",
+                       ('Eyecept admins', email, encoded))
 
     cursor.execute("SELECT * FROM cameras")
     cam = cursor.fetchone()
@@ -128,7 +132,7 @@ def init_defaults():
                 "Main Camera",
                 "",
                 "ip",
-                "online",
+                "unchecked",
             ),
         )
 

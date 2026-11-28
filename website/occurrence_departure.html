@@ -1,0 +1,19 @@
+{% macro departure_controls(prefix, mode='frames', value=2) %}
+<div class="col-md-4">
+  <label class="small" for="{{ prefix }}-departure-mode">Occurrence departure</label>
+  <select class="form-select form-select-sm" id="{{ prefix }}-departure-mode">
+    <option value="time" {% if mode == 'time' %}selected{% endif %}>Time-based absence</option>
+    <option value="frames" {% if mode == 'frames' %}selected{% endif %}>Frame-based absence</option>
+  </select>
+</div>
+<div class="col-md-4" {% if mode != 'time' %}hidden{% endif %}>
+  <label class="small" for="{{ prefix }}-departure-time">Confirmed absence (seconds)</label>
+  <input class="form-control form-control-sm" id="{{ prefix }}-departure-time" type="number" min="0.000001"
+    step="any" value="{{ value if mode == 'time' else 3.0 }}" required {% if mode != 'time' %}disabled{% endif %}>
+</div>
+<div class="col-md-4" {% if mode != 'frames' %}hidden{% endif %}>
+  <label class="small" for="{{ prefix }}-departure-frames">Confirmed absence (consecutive processed frames)</label>
+  <input class="form-control form-control-sm" id="{{ prefix }}-departure-frames" type="number" min="1"
+    step="1" value="{{ value if mode == 'frames' else 2 }}" required {% if mode != 'frames' %}disabled{% endif %}>
+</div>
+{% endmacro %}

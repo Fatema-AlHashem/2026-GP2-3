@@ -1,1 +1,68 @@
+# ---- Secrets and private submission material ----
 .env
+.env.*
+!.env.example
+SUBMISSION_PRIVATE_README.md
+*.pem
+*.key
+
+# ---- Databases (contain personal data) ----
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+
+# ---- Recordings, clips, uploads, evidence ----
+/clips/
+/snapshots/
+/recorded_videos/
+/debug_uploads/
+/debug_reports/
+/debug_identity/
+/debug_reid/
+/eyecept_test_videos/
+/behaviour_learning/demo_data/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.y4m
+!/samples/*.mp4
+
+# ---- Backups, archives, temporary files ----
+/backups/
+/Eyecept_Model_VaultKeep/
+*.zip
+*.tar
+*.tar.gz
+*.bak
+*.log
+*.tmp
+__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+.venv/
+venv/
+
+# ---- Experiment outputs and one-off investigations ----
+/Eyecept_Person_*/
+/Eyecept_Release2_Testing_Handover/
+/Eyecept_Test_ZIP_ROI/
+/RE_ID implementation/
+/association_archive_inspection/
+/body_id+yolo/
+/experimental_person_association/
+/eyecept_*_2026*/
+/market1501_*/
+/person_integration_continuation_*/
+/reid_*_2026*/
+/head_dropout_tests/
+/verifier_training/
+/reports/
+/zipof fp/
+/model/db browser/
+/open_database.bat
+/converted_models/**/cache/
+
+# ---- Bundled Python runtime and deployment build outputs ----

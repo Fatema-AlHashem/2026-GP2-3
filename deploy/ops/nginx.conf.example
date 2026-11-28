@@ -1,0 +1,26 @@
+# Replace the host and both certificate paths before enabling this server.
+server {
+    listen 443 ssl;
+    server_name eyecept.example.org;
+    ssl_certificate /etc/eyecept/tls/fullchain.pem;
+    ssl_certificate_key /etc/eyecept/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 4097m;
+    access_log off;
+
+    location / {
+        proxy_pass http://unix:/run/eyecept/http.sock;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host "";
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        gzip off;
+    }
+}

@@ -1,0 +1,34 @@
+[Unit]
+Description=Eyecept application
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=@EYECEPT_HOME@
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=eyecept
+Group=www-data
+WorkingDirectory=@EYECEPT_HOME@/app
+EnvironmentFile=@EYECEPT_HOME@/config/eyecept.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 YOLO_AUTOINSTALL=false YOLO_OFFLINE=true
+Environment=HOME=@EYECEPT_HOME@/cache MPLCONFIGDIR=@EYECEPT_HOME@/cache/mpl YOLO_CONFIG_DIR=@EYECEPT_HOME@/cache/yolo
+RuntimeDirectory=eyecept
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStartPre=@EYECEPT_HOME@/venv/bin/python @EYECEPT_HOME@/ops/preflight.py
+ExecStart=@EYECEPT_HOME@/venv/bin/gunicorn -c @EYECEPT_HOME@/ops/gunicorn.conf.py main:app
+ExecStartPost=@EYECEPT_HOME@/venv/bin/python @EYECEPT_HOME@/ops/ready.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=@EYECEPT_HOME@/state @EYECEPT_HOME@/cache @EYECEPT_HOME@/app/snapshots @EYECEPT_HOME@/app/clips @EYECEPT_HOME@/app/debug_reports @EYECEPT_HOME@/app/debug_uploads @EYECEPT_HOME@/app/debug_identity @EYECEPT_HOME@/app/debug_reid @EYECEPT_HOME@/app/head_dropout_tests /run/eyecept
+
+[Install]
+WantedBy=multi-user.target

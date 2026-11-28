@@ -1,0 +1,10 @@
+# On a venue router or always-on gateway with access to the phones.
+[Interface]
+Address = 10.77.0.2/24
+PrivateKey = VENUE_PRIVATE_KEY
+
+[Peer]
+PublicKey = CLOUD_PUBLIC_KEY
+Endpoint = eyecept.example.org:51820
+AllowedIPs = 10.77.0.1/32
+PersistentKeepalive = 25

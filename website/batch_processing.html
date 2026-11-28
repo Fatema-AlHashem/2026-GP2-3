@@ -1,0 +1,109 @@
+<details class="batch-panel" style="margin:0 0 20px;padding:16px;background:#f5f8fc;border:1px solid #dce4ed;border-radius:12px">
+ <summary style="font-size:1.1rem;font-weight:700;cursor:pointer">Batch Processing</summary>
+ <p>Prepare multiple MP4 batches, then queue each one. Processing continues while the browser is closed. Replay does not send operational alerts.</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <input id="batch-name" placeholder="Batch name" aria-label="Batch name">
+  <select id="batch-camera" aria-label="Camera session">{% for c in cameras %}<option value="{{ c[0] }}">{{ c[1] }}</option>{% endfor %}</select>
+  <select id="batch-model" aria-label="Hand model"{% if locked_profile %} disabled{% endif %}>{% if locked_profile %}<option value="pinto_wb28_conf025" selected>PINTO YOLOv9-E Wholebody28 0.25</option>{% else %}{% if default_hand_model == 'mediapipe' %}<option value="mediapipe" selected>{% else %}<option value="mediapipe">{% endif %}MediaPipe</option>{% if default_hand_model == 'mediapipe_only' %}<option value="mediapipe_only" selected>{% else %}<option value="mediapipe_only">{% endif %}MediaPipe Hands Only</option>{% if default_hand_model == 'yolo' %}<option value="yolo" selected>{% else %}<option value="yolo">{% endif %}YOLO</option>{% if default_hand_model == 'yolo_observe' %}<option value="yolo_observe" selected>{% else %}<option value="yolo_observe">{% endif %}YOLO observe</option>{% if default_hand_model == 'yolo_verified' %}<option value="yolo_verified" selected>{% else %}<option value="yolo_verified">{% endif %}YOLO verified</option>{% if default_hand_model == 'yolo_binary_observe' %}<option value="yolo_binary_observe" selected>{% else %}<option value="yolo_binary_observe">{% endif %}YOLO binary observe</option>{% if default_hand_model == 'yolo_hagrid_observe' %}<option value="yolo_hagrid_observe" selected>{% else %}<option value="yolo_hagrid_observe">{% endif %}YOLO HaGRID observe</option>{% if default_hand_model == 'yolo11_pose' %}<option value="yolo11_pose" selected>{% else %}<option value="yolo11_pose">{% endif %}YOLO11 pose</option>{% if default_hand_model == 'pinto_wb28_conf025' %}<option value="pinto_wb28_conf025" selected>{% else %}<option value="pinto_wb28_conf025">{% endif %}PINTO YOLOv9-E Wholebody28 0.25</option>{% if default_hand_model == 'pinto_wb28_conf035' %}<option value="pinto_wb28_conf035" selected>{% else %}<option value="pinto_wb28_conf035">{% endif %}PINTO YOLOv9-E Wholebody28 0.35</option>{% if default_hand_model == 'yolo_single_conf025' %}<option value="yolo_single_conf025" selected>{% else %}<option value="yolo_single_conf025">{% endif %}YOLOv8n single pass 0.25</option>{% endif %}</select>
+  <select id="batch-reid" aria-label="ReID mode"{% if locked_profile %} disabled{% endif %}>{% if locked_profile %}<option value="managed" selected>Managed ReID</option>{% else %}{% if default_reid_mode == 'legacy' %}<option value="legacy" selected>{% else %}<option value="legacy">{% endif %}Legacy ReID</option>{% if default_reid_mode == 'experiment_d' %}<option value="experiment_d" selected>{% else %}<option value="experiment_d">{% endif %}Experiment D</option>{% if default_reid_mode == 'managed' %}<option value="managed" selected>{% else %}<option value="managed">{% endif %}Managed ReID</option>{% endif %}</select>
+  <label><input id="batch-estimated-hands" type="checkbox"> Estimated Hand Locations (H~)</label>
+  <select id="batch-roi-mode" aria-label="ROI mode"><option value="none">Without ROI</option><option value="individual">Individually drawn ROIs</option></select>
+  <button type="button" onclick="batchCreate()">Create batch</button><button type="button" onclick="batchCancelAll()">Cancel all</button>
+ </div>
+ <div id="batch-message" role="status" style="color:#a24422;margin:8px 0"></div>
+ <div id="batch-list"></div>
+ <div id="batch-editor" hidden style="margin-top:12px;padding:12px;background:white;border-radius:8px">
+  <strong id="batch-editor-title"></strong><p>Seek the video, pause it, then drag a rectangle around the exhibit. Each video has its own ROI.</p>
+  <video id="batch-preview-video" controls playsinline style="max-width:100%;max-height:300px;display:block"></video>
+  <canvas id="batch-preview-canvas" width="480" height="270" style="max-width:100%;height:auto;touch-action:none;cursor:crosshair;border:1px solid #456;display:block"></canvas>
+  <button type="button" onclick="batchSaveRoi()">Save ROI</button> <button type="button" onclick="document.getElementById('batch-editor').hidden=true">Close</button>
+ </div>
+ <div><strong>Currently processing</strong><br><img id="batch-current-frame" alt="Current annotated batch frame" style="max-width:480px;width:100%;height:auto" hidden></div>
+</details>
+<script>
+let batchData=[], batchEdit=null, batchDragging=false, batchStartPoint=null, batchRect=null;
+let batchRefreshSequence=0, batchAppliedSequence=0;
+const batchUploads=new Set();
+const be=id=>document.getElementById(id);
+const batchEscape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function batchApi(url, options={}) { const r=await fetch(url, options); const d=await r.json().catch(()=>({error:'Request failed'})); if(!r.ok)throw Error(d.error||r.statusText);return d; }
+function batchError(e){be('batch-message').textContent=e.message||String(e)}
+async function batchCreate(){try{await batchApi('/api/batches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:be('batch-name').value,camera_id:be('batch-camera').value,hand_model:be('batch-model').value,reid_mode:be('batch-reid').value,estimated_hands:be('batch-estimated-hands').checked,roi_mode:be('batch-roi-mode').value})});be('batch-message').textContent='Batch created; upload videos and configure ROIs before queuing.';await batchRefresh()}catch(e){batchError(e)}}
+async function batchUpload(id){
+ const input=be('upload-'+id);
+ if(!input || !input.files.length){batchError('Choose MP4 files or a ZIP first');return;}
+ if(batchUploads.has(id))return;
+ const data=new FormData();for(const file of input.files)data.append('files',file);
+ batchUploads.add(id);input.disabled=true;
+ const button=be('upload-button-'+id);if(button)button.disabled=true;
+ try{
+  be('batch-message').textContent='Uploading and validating videos?';
+  const result=await batchApi('/api/batches/'+id+'/upload',{method:'POST',body:data});
+  be('batch-message').textContent=result.errors.length?result.errors.join('; '):'Upload complete';
+  input.value='';
+ }catch(error){batchError(error)}
+ finally{
+  batchUploads.delete(id);input.disabled=false;if(button)button.disabled=false;
+  await batchRefresh();
+ }
+}
+async function batchRename(id){try{const b=batchData.find(x=>x.id===id),name=prompt('Batch name',b.name);if(name===null)return;await batchApi('/api/batches/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});await batchRefresh()}catch(e){batchError(e)}}
+async function batchQueue(id){try{await batchApi('/api/batches/'+id+'/queue',{method:'POST'});await batchRefresh()}catch(e){batchError(e)}}
+async function batchAction(id,action,video_id){try{await batchApi('/api/batches/'+id+'/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,video_id})});await batchRefresh()}catch(e){batchError(e)}}
+async function batchCancelAll(){try{await batchApi('/api/batches/cancel-all',{method:'POST'});await batchRefresh()}catch(e){batchError(e)}}
+function batchEditRoi(bid,vid){const b=batchData.find(x=>x.id===bid),v=b.videos.find(x=>x.id===vid);batchEdit={bid,vid};batchRect=v.roi;be('batch-editor').hidden=false;be('batch-editor-title').textContent=v.filename;const video=be('batch-preview-video');video.src='/api/batches/'+bid+'/videos/'+vid+'/source';video.onloadeddata=drawBatchRoi;video.onseeked=drawBatchRoi;video.onpause=drawBatchRoi;be('batch-editor').scrollIntoView({behavior:'smooth'});}
+function drawBatchRoi(){let c=be('batch-preview-canvas'),ctx=c.getContext('2d'),v=be('batch-preview-video');if(!v.videoWidth)return;const scale=Math.min(480/v.videoWidth,360/v.videoHeight);c.width=Math.max(1,Math.round(v.videoWidth*scale));c.height=Math.max(1,Math.round(v.videoHeight*scale));ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(v,0,0,c.width,c.height);if(batchRect){ctx.strokeStyle='#00ff82';ctx.lineWidth=3;ctx.strokeRect(batchRect[0]*c.width/480,batchRect[1]*c.height/270,(batchRect[2]-batchRect[0])*c.width/480,(batchRect[3]-batchRect[1])*c.height/270);}}
+function batchPoint(e){let r=be('batch-preview-canvas').getBoundingClientRect();return [Math.max(0,Math.min(480,(e.clientX-r.left)*480/r.width)),Math.max(0,Math.min(270,(e.clientY-r.top)*270/r.height))]}
+be('batch-preview-canvas').onpointerdown=e=>{be('batch-preview-video').pause();batchDragging=true;batchStartPoint=batchPoint(e);e.target.setPointerCapture(e.pointerId)};
+be('batch-preview-canvas').onpointermove=e=>{if(!batchDragging)return;let p=batchPoint(e);batchRect=[Math.min(p[0],batchStartPoint[0]),Math.min(p[1],batchStartPoint[1]),Math.max(p[0],batchStartPoint[0]),Math.max(p[1],batchStartPoint[1])];drawBatchRoi()};
+be('batch-preview-canvas').onpointerup=e=>{batchDragging=false};
+async function batchSaveRoi(){try{if(!batchEdit||!batchRect)throw Error('Draw an ROI first');await batchApi('/api/batches/'+batchEdit.bid+'/videos/'+batchEdit.vid+'/roi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({roi:batchRect})});be('batch-editor').hidden=true;be('batch-message').textContent='ROI saved';await batchRefresh()}catch(e){batchError(e)}}
+async function batchRefresh(){
+ const sequence=++batchRefreshSequence;
+ try{
+  const data=await batchApi('/api/batches');
+  if(sequence<batchAppliedSequence)return;
+  batchAppliedSequence=sequence;batchData=data;
+  const list=be('batch-list');
+  for(const b of batchData){
+   let card=be('batch-card-'+b.id);
+   if(!card){
+    card=document.createElement('section');card.id='batch-card-'+b.id;
+    card.style.cssText='background:white;margin:12px 0;padding:12px;border-radius:8px';
+    // This container is never replaced by a status refresh. In particular,
+    // a native file picker can stay open while an earlier request completes.
+    card.innerHTML=`<div id="batch-status-${b.id}"></div><div id="batch-upload-area-${b.id}"><button type="button" onclick="batchRename('${b.id}')">Rename</button> <input id="upload-${b.id}" type="file" accept=".mp4,.zip,video/mp4,application/zip" multiple><button id="upload-button-${b.id}" type="button" onclick="batchUpload('${b.id}')">Upload</button> </div><div id="batch-actions-${b.id}"></div><ul id="batch-videos-${b.id}"></ul>`;
+    list.appendChild(card);
+   }
+   const count={};for(const v of b.videos)count[v.status]=(count[v.status]||0)+1;
+   const overall=b.videos.length?Math.round(b.videos.reduce((n,v)=>n+(v.status==='completed'?100:v.status==='processing'?v.progress:0),0)/b.videos.length):0;
+   const running=b.videos.find(v=>v.status==='processing');
+   const elapsed=b.started?Math.round((b.finished||Date.now()/1000)-b.started):0;
+   const eta=running&&overall>0?Math.round(elapsed*(100-overall)/overall):null;
+   be('batch-status-'+b.id).innerHTML=`<h5>${batchEscape(b.name)} ? ${batchEscape(b.status)}</h5><div>${b.videos.length} videos ? ${batchEscape(b.hand_model)} ? ${b.roi_mode==='none'?'Without ROI':'Individual ROIs'} ? Overall ${overall}% ? Elapsed ${elapsed}s${eta!==null?' ? Estimated remaining '+eta+'s':''}</div><div>Completed ${count.completed||0} ? Failed ${count.failed||0} ? Skipped ${count.skipped||0} ? Pending ${(count.ready||0)+(count.queued||0)+(count.interrupted||0)} ? Cancelled ${count.cancelled||0}</div>${running?`<div>Video ${b.videos.indexOf(running)+1} of ${b.videos.length}: ${batchEscape(running.filename)} ? ${running.progress}%</div>`:''}`;
+   be('batch-status-'+b.id).insertAdjacentHTML('beforeend',`<div>${batchEscape(({legacy:'Legacy ReID',experiment_d:'Experiment D',managed:'Managed ReID'})[b.reid_mode||'legacy'])} ? Estimated Hands ${b.estimated_hands?'ON':'OFF'}</div>`);
+   const input=be('upload-'+b.id);
+   be('batch-upload-area-'+b.id).hidden=b.status!=='draft'&&!input.files.length&&!batchUploads.has(b.id);
+   let actions='';
+   if(['draft','interrupted'].includes(b.status))actions+=`<button type="button" onclick="batchQueue('${b.id}')">Queue batch</button> `;
+   if(b.status==='processing')actions+=`<button type="button" onclick="batchAction('${b.id}','skip')">Skip current video</button> `;
+   if(['processing','queued'].includes(b.status))actions+=`<button type="button" onclick="batchAction('${b.id}','cancel')">Cancel batch</button> `;
+   actions+=`<a href="/api/batches/${b.id}/download">Download batch results ZIP</a>`;
+   be('batch-actions-'+b.id).innerHTML=actions;
+   let videos='';
+   for(const v of b.videos){
+    const status=v.status==='ready'&&b.roi_mode==='individual'&&!v.roi?'Waiting for ROI':v.status;
+    videos+=`<li>${batchEscape(v.filename)} ? ${batchEscape(status)} ${v.error?'('+batchEscape(v.error)+')':''} ${v.duration?'? '+v.duration+'s':''} `;
+    if(b.status==='draft'&&b.roi_mode==='individual'&&v.status!=='failed')videos+=`<button type="button" onclick="batchEditRoi('${b.id}','${v.id}')">${v.roi?'Edit ROI':'Draw ROI'}</button> `;
+    if(v.status==='completed')videos+=`<a href="/api/batches/${b.id}/videos/${v.id}/result/video?inline=1" target="_blank">Play</a> ? <a href="/api/batches/${b.id}/videos/${v.id}/result/video">MP4</a> ? <a href="/api/batches/${b.id}/videos/${v.id}/result/metadata">JSONL</a>`;
+    if(['failed','skipped','cancelled','interrupted'].includes(v.status)&&!['processing','queued'].includes(b.status))videos+=` <button type="button" onclick="batchAction('${b.id}','retry','${v.id}')">Retry</button>`;
+    videos+='</li>';
+   }
+   be('batch-videos-'+b.id).innerHTML=videos;
+  }
+  const active=batchData.some(b=>b.status==='processing');be('batch-current-frame').hidden=!active;
+  if(active)be('batch-current-frame').src='/api/batches/current-frame?t='+Date.now();
+ }catch(error){if(sequence>=batchAppliedSequence)batchError(error)}
+}
+batchRefresh();setInterval(batchRefresh,3000);
+</script>

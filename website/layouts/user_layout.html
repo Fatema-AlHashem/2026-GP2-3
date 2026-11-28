@@ -105,6 +105,11 @@
                                 <a href="/operator_alerts">Alerts</a>
                             </li>
                             {% endif %}
+                            {% if is_admin or is_operator %}
+                            <li class="{% if request.path == '/operator_analysis' %}active{% endif %}">
+                                <a href="/operator_analysis">Security Analysis</a>
+                            </li>
+                            {% endif %}
 
                             <li class="{% if request.path == '/update_profile' %}active{% endif %}">
                                 <a href="/update_profile">Update Profile</a>
@@ -116,12 +121,7 @@
 
                            <li>
                                 <a href="#"
-                                onclick="showConfirmModal(
-                                    'Are you sure you want to logout?',
-                                    function () {
-                                        window.location.href = '/logout';
-                                    }
-                                ); return false;">
+                                data-confirm-post="/logout" data-confirm-message="Are you sure you want to logout?">
 
                                     Logout
 

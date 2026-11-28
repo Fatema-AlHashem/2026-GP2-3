@@ -4,6 +4,8 @@
 
 <style>
 
+[hidden] { display: none !important; }
+
 .camera-wrapper{
     position:relative;
     width:100%;
@@ -12,23 +14,35 @@
     overflow:hidden;
 }
 
-
 .camera-panel{
     width:100%;
+    height:100%;
     background:#fff;
     border-radius:16px;
     padding:18px;
-    margin-bottom:18px;
 }
 
-.camera-panel:last-child{
-    margin-bottom:0;
+@media(max-width:767px){
+ .property_dashboard_navbar{padding:8px;margin-bottom:12px}
+ .dash_user_avater{display:flex;align-items:center;gap:8px;text-align:left;margin:0;padding:4px 8px}
+ .dash_user_avater h4{margin:0}.dash_user_avater span{font-size:.8rem}
+ .dash_user_menues ul{display:flex;flex-wrap:wrap;gap:2px}
+ .dash_user_menues ul li{width:auto;padding:0}
+ .dash_user_menues ul li a{padding:.4rem .55rem;font-size:.85rem}
+ .dashboard_property,.camera-panel{padding:12px}
 }
 
+.camera-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.camera-title{min-width:0}
+.camera-title h5{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camera-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The canvas keeps the frame's own proportions (ROI drawing maps pointer positions to frame pixels);
+   before the first frame it is a 16:9 placeholder. */
 .camera-canvas{
     width:100%;
+    height:auto;
     display:block;
-    border-radius:16px;
     cursor:crosshair;
 }
 
@@ -41,6 +55,7 @@
     justify-content:center;
     z-index:10;
     cursor:pointer;
+    padding:12px;
 }
 
 .camera-overlay-content{
@@ -49,26 +64,34 @@
 
 .camera-overlay-content i{
     color:#fff;
-    font-size:70px;
+    font-size:56px;
 }
 
 .camera-overlay-content h5{
     color:#fff;
     margin-top:15px;
+    font-size:1rem;
 }
 
 .camera-btn{
     border:none;
-    width:52px;
-    height:52px;
-    border-radius:14px;
+    width:46px;
+    height:46px;
+    border-radius:12px;
     color:#fff;
-    font-size:18px;
+    font-size:17px;
     transition:.2s;
+    flex:none;
 }
 
-.camera-btn:hover{
+.camera-btn:not(:disabled):hover{
     transform:scale(1.05);
+}
+
+.camera-btn:disabled{
+    opacity:0.45;
+    cursor:not-allowed;
+    transform:none;
 }
 
 .stop-btn{
@@ -79,20 +102,47 @@
     background:#f39a1f;
 }
 
-
-
-.camera-card:hover{
-    transform:translateY(-2px);
+/* Compact MP4 upload: same height as the other controls, light so it reads as secondary. */
+.mp4-btn{
+    width:auto;
+    padding:0 12px;
+    display:inline-flex;
+    align-items:center;
+    gap:7px;
+    background:#f7f9fc;
+    color:#35507a;
+    border:1px solid #d5dde7;
+    font-size:.8rem;
+    font-weight:700;
+    letter-spacing:.03em;
+    cursor:pointer;
+    margin:0;
 }
+.mp4-btn input{display:none}
+.mp4-btn:focus-within{outline:2px solid #35507a;outline-offset:2px}
 
+/* Identity strip below live video: the same rows and colours as the in-video legend of an MP4. */
+.camera-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:.8rem;line-height:1.35;color:#243448}
+.legend-item{display:inline-flex;flex-direction:column;min-width:0}
+.legend-line{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.legend-dot{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.legend-detail{color:#5f7187;font-weight:400;padding-left:15px;font-variant-numeric:tabular-nums}
+.legend-key{font-weight:500;color:#5f7187}
+
+/* MP4 progress below the video: thin bar, video time, Back to Live. */
+.replay-bar{margin-top:10px}
+.replay-track{height:4px;border-radius:2px;background:#e3e9f0;overflow:hidden}
+.replay-fill{height:100%;width:0;background:#35507a;transition:width .25s linear}
+.replay-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;font-size:.8rem}
+.replay-text{color:#516579;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+.replay-actions{display:flex;gap:12px;flex:none}
+.replay-actions .btn{font-size:.8rem;color:#35507a;text-decoration:none}
 
 #confirmModal .modal-dialog-centered {
     align-items: flex-start !important;
     min-height: auto !important;
     margin-top: 40px;
 }
-
-
 
 </style>
 
@@ -104,29 +154,23 @@
 
             {% if cameras %}
 
-            <div class="row">
+            <div class="row g-3">
 
                 {% for c in cameras %}
 
-                
-                <div class="col-lg-6 col-md-6 col-12 mb-3">   
+                <div class="col-12 col-xl-6">
 
                     <div
                         class="camera-panel"
-                        data-camera-id="{{ c[0] }}">
+                        data-camera-id="{{ c[0] }}"
+                        data-camera-type="{{ c[3]|upper }}"
+                        data-replay-session="{{ replay_handle(c[0]) }}">
 
-                        <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="camera-head">
 
-                            <div>
-
-                                <h5 class="mb-0">
-                                    {{ c[1] }}
-                                </h5>
-
-                                <small class="text-muted">
-                                    {{ c[3]|upper }} · Live Monitoring
-                                </small>
-
+                            <div class="camera-title">
+                                <h5 class="mb-0">{{ c[1] }}</h5>
+                                <small class="text-muted" id="source-desc-{{ c[0] }}">{{ c[3]|upper }} · Live Monitoring</small>
                             </div>
 
                             <div class="d-flex gap-2">
@@ -139,29 +183,37 @@
                                     data-bs-title="Pause live monitoring"
                                     aria-label="Pause camera"
                                     onclick="toggleCamera('{{ c[0] }}')">
-
-                                    <i
-                                        id="toggleIcon-{{ c[0] }}"
-                                        class="fas fa-pause">
-                                    </i>
-
+                                    <i id="toggleIcon-{{ c[0] }}" class="fas fa-pause"></i>
                                 </button>
 
                                 <button
                                     class="camera-btn roi-btn"
                                     type="button"
+                                    disabled
                                     data-bs-toggle="tooltip"
                                     data-bs-placement="bottom"
                                     data-bs-title="Remove the selected ROI to draw a new one"
                                     aria-label="Remove ROI"
                                     onclick="confirmResetROI('{{ c[0] }}')">
-
                                     <span class="fa-stack" style="font-size:0.75em;">
                                         <i class="fas fa-vector-square fa-stack-1x"></i>
                                         <i class="fas fa-slash fa-stack-1x"></i>
                                     </span>
-
                                 </button>
+
+                                <label
+                                    class="camera-btn mp4-btn"
+                                    data-bs-toggle="tooltip"
+                                    data-bs-placement="bottom"
+                                    data-bs-title="Analyse a recorded MP4 on this camera">
+                                    <i class="fas fa-arrow-up"></i><span>MP4</span>
+                                    <input
+                                        type="file"
+                                        accept=".mp4,video/mp4"
+                                        id="mp4-file-{{ c[0] }}"
+                                        aria-label="Upload an MP4 for {{ c[1] }}"
+                                        onchange="mp4Chosen('{{ c[0] }}', this)">
+                                </label>
 
                             </div>
 
@@ -169,31 +221,32 @@
 
                         <div class="camera-wrapper">
 
-                            <canvas
-                                id="canvas-{{ c[0] }}"
-                                class="camera-canvas">
-                            </canvas>
+                            <canvas id="canvas-{{ c[0] }}" class="camera-canvas" width="1280" height="720"></canvas>
 
                             <div
                                 id="cameraOverlay-{{ c[0] }}"
                                 class="camera-overlay"
                                 onclick="toggleCamera('{{ c[0] }}')">
-
                                 <div class="camera-overlay-content">
-
-                                    <i
-                                        id="overlayIcon-{{ c[0] }}"
-                                        class="fas fa-play">
-                                    </i>
-
-                                    <h5
-                                        id="overlayText-{{ c[0] }}">
-                                    </h5>
-
+                                    <i id="overlayIcon-{{ c[0] }}" class="fas fa-play"></i>
+                                    <h5 id="overlayText-{{ c[0] }}"></h5>
                                 </div>
-
                             </div>
 
+                        </div>
+
+                        <div class="camera-legend" id="legend-{{ c[0] }}" aria-label="People in {{ c[1] }}" hidden></div>
+
+                        <div class="replay-bar" id="replay-bar-{{ c[0] }}" hidden>
+                            <div class="replay-track"><div class="replay-fill" id="replay-fill-{{ c[0] }}"></div></div>
+                            <div class="replay-row">
+                                <span class="replay-text" id="replay-text-{{ c[0] }}" role="status"></span>
+                                <span class="replay-actions">
+                                    <button type="button" class="btn btn-link p-0" id="replay-cancel-{{ c[0] }}" onclick="backToLive('{{ c[0] }}')" hidden>Cancel upload</button>
+                                    <a class="btn btn-link p-0" id="replay-download-{{ c[0] }}" href="#" download hidden>Download MP4</a>
+                                    <button type="button" class="btn btn-link p-0 fw-semibold" id="replay-live-{{ c[0] }}" onclick="backToLive('{{ c[0] }}')">Back to Live</button>
+                                </span>
+                            </div>
                         </div>
 
                     </div>
@@ -218,30 +271,80 @@
 
 
 
+<script src="/monitoring_stream.js"></script>
 <script>
 
-
 const cameraInstances = {};
+const handDebugReplay = {};   // camera -> true while its card shows an MP4 replay stream
+const replays = {};           // camera -> the MP4 being set up or processed on its card
+
+// The final configuration. The Monitoring page always applies it; there is no per-camera selection.
+const FINAL_SETTINGS = {hand_model: 'pinto_wb28_conf025', reid_mode: 'managed', departure_mode: 'frames',
+                        departure_value: 2, estimated_hands: '0', person_debug: '0', head_arrows: '1'};
+
+function cameraPanel(cameraId) {
+  return document.querySelector(`.camera-panel[data-camera-id="${cameraId}"]`);
+}
+function replaySessionId(cameraId) {
+  return cameraPanel(cameraId).dataset.replaySession;
+}
+function setDescription(cameraId, text) {
+  const target = document.getElementById(`source-desc-${cameraId}`);
+  if (target && target.textContent !== text) target.textContent = text;
+}
+function describeLive(cameraId, state) {
+  const type = cameraPanel(cameraId).dataset.cameraType;
+  setDescription(cameraId, `${type} · ${({active: 'Live Monitoring', paused: 'Paused', starting: 'Starting…',
+      offline: 'Offline'})[state] || 'Not Monitoring'}`);
+}
+function settingsForm(cameraId, sourceMode) {
+  const fd = new FormData();
+  for (const [name, value] of Object.entries(FINAL_SETTINGS)) fd.append(name, value);
+  fd.append('source_mode', sourceMode);
+  fd.append('session_id', replaySessionId(cameraId));
+  return fd;
+}
+function expectedSettings(sourceMode) {
+  return {...FINAL_SETTINGS, source_mode: sourceMode};
+}
+function sameHandSettings(left, right) {
+  return left.hand_model === right.hand_model && left.reid_mode === right.reid_mode &&
+         left.source_mode === right.source_mode && left.departure_mode === right.departure_mode &&
+         Number(left.departure_value) === Number(right.departure_value);
+}
+async function saveReplayROI(cameraId, roi) {
+  const url = roi ? '/set_roi' : '/reset_roi';
+  const payload = {camera_id: Number(cameraId), source_mode: 'mp4', session_id: replaySessionId(cameraId), ...(roi || {})};
+  const resp = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+  if (!resp.ok) throw new Error('The protected area could not be saved. Draw it again.');
+}
 
 document.querySelectorAll(".camera-panel").forEach(panel => {
-
     const cameraId = panel.dataset.cameraId;
     const canvas = document.getElementById(`canvas-${cameraId}`);
-
     cameraInstances[cameraId] = {
         id: cameraId,
         canvas: canvas,
         ctx: canvas.getContext("2d"),
-        img: new Image(),
-
-        playing: true,
+        controller: null,
+        generation: 0,
+        currentFrame: null,
+        pendingFrame: null,
+        streamEnded: false,
+        streamId: null,
+        replayConfig: null,
+        configToConfirm: null,
+        // Opening the page shows cameras; it does not start them. The server's monitoring
+        // state ('active', 'paused', 'inactive') decides whether this card joins a live worker.
+        playing: false,
+        monitoring: 'unknown',
         drawing: false,
-
         cameraLoaded: false,
         cameraTimeout: null,
-
-        wasOnline: false,
-
+        retryTimer: null,
+        retryDelay: 1000,
+        statusPending: false,
+        pausing: false,
         startX: 0,
         startY: 0,
         endX: 0,
@@ -249,603 +352,842 @@ document.querySelectorAll(".camera-panel").forEach(panel => {
     };
 });
 
+// ---- Identity strip below the video (live and MP4) -----------------------------------------------------------
+// Rows come from the frame's own legend (person_association.legend_strip): "Person 1 (T2)  Normal" and its
+// "  Attention 9.2s   Occurrences 1" line, then the Uncertain and No UID keys, in the legend's colours. The
+// streamed footage has no legend inside; saved annotated MP4s keep it.
+function updateStrip(cameraId, meta) {
+  const strip = document.getElementById(`legend-${cameraId}`);
+  const rows = meta ? meta.person_association?.legend_strip : null;
+  const key = Array.isArray(rows) ? JSON.stringify(rows) : '';
+  if (strip.dataset.key === key) return;
+  strip.dataset.key = key;
+  strip.replaceChildren();
+  strip.hidden = !key;
+  if (!key) return;
+  let item = null;
+  for (const row of rows) {
+    const [b, g, r] = row.color_bgr || [140, 140, 140];
+    const text = String(row.label).trim().replace(/\s{2,}/g, ' · ');
+    if (String(row.label).startsWith('  ')) {
+      if (!item) continue;
+      const detail = document.createElement('span');
+      detail.className = 'legend-detail';
+      detail.textContent = text;
+      item.append(detail);
+      continue;
+    }
+    item = document.createElement('span');
+    item.className = 'legend-item';
+    const line = document.createElement('span');
+    line.className = 'legend-line' + (text === 'Uncertain' || text === 'No UID' ? ' legend-key' : '');
+    const dot = document.createElement('i');
+    dot.className = 'legend-dot';
+    dot.style.background = `rgb(${r}, ${g}, ${b})`;
+    const label = document.createElement('span');
+    label.textContent = text;
+    line.append(dot, label);
+    item.append(line);
+    strip.append(item);
+  }
+}
+
+// ---- MP4 on a camera card ----------------------------------------------------------------------------------
+function clock(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '--:--';
+  const s = Math.floor(seconds);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+function updateReplayBar(cameraId) {
+  const r = replays[cameraId];
+  const bar = document.getElementById(`replay-bar-${cameraId}`);
+  bar.hidden = !r;
+  if (!r) return;
+  const text = document.getElementById(`replay-text-${cameraId}`);
+  const fill = document.getElementById(`replay-fill-${cameraId}`);
+  const cancel = document.getElementById(`replay-cancel-${cameraId}`);
+  const live = document.getElementById(`replay-live-${cameraId}`);
+  let message, fraction = 0;
+  const uploading = !r.uploaded && !r.failed;
+  if (r.failed) {
+    message = r.failed;
+  } else if (r.started) {
+    fraction = r.duration > 0 && Number.isFinite(r.elapsed) ? Math.min(1, r.elapsed / r.duration) : 0;
+    if (r.ended) {
+      fraction = 1;
+      message = `Finished · ${clock(r.duration)} / ${clock(r.duration)}`;
+    } else if (Number.isFinite(r.elapsed)) {
+      message = `${clock(r.elapsed)} / ${clock(r.duration)}`;
+    } else {
+      message = 'Processing from the first frame…';
+    }
+  } else if (uploading) {
+    const sent = r.upload?.sent || 0, size = r.upload?.size || r.file.size;
+    fraction = size ? sent / size : 0;
+    const MB = n => (n / 1048576).toFixed(1);
+    message = r.upload?.done ? 'Upload complete. Preparing the video on the server…'
+        : `Uploading ${MB(sent)} of ${MB(size)} MB (${Math.floor(100 * fraction)}%)`;
+    if (r.frameReady && !r.roi) message += ' · Draw the protected area on the first frame';
+    else if (r.roi) message += ' · Processing starts when the upload finishes';
+  } else if (!r.roi) {
+    message = r.frameReady ? 'Draw the protected area on the first frame to start processing.'
+        : 'Upload complete. Loading the first frame…';
+  } else {
+    message = 'Starting…';
+  }
+  if (text.textContent !== message) text.textContent = message;
+  fill.style.width = `${(100 * fraction).toFixed(1)}%`;
+  cancel.hidden = !uploading;
+  live.hidden = uploading;
+  const download = document.getElementById(`replay-download-${cameraId}`);
+  download.hidden = !(r.ended && r.downloadUrl);
+  if (r.downloadUrl) download.href = r.downloadUrl;
+}
+// When an MP4 finishes, its annotated video (with the in-video legend) is saved on the server: offer it once the
+// saved file is complete (listed, and the same size twice in a row).
+async function findSavedVideo(cameraId, r) {
+  let lastSize = -1;
+  for (let attempt = 0; attempt < 30 && replays[cameraId] === r && r.recordingFile; attempt++) {
+    try {
+      const response = await fetch(`/hand_debug_results/${cameraId}`, {cache: 'no-store'});
+      const data = response.ok ? await response.json() : {};
+      const video = (data.videos || []).find(v => v.filename === r.recordingFile);
+      if (video && video.bytes > 0 && video.bytes === lastSize) {
+        r.downloadUrl = video.url;
+        updateReplayBar(cameraId);
+        return;
+      }
+      lastSize = video ? video.bytes : -1;
+    } catch (error) {
+      // try again
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
+function drawSetupFrame(cameraId) {
+  const r = replays[cameraId], instance = cameraInstances[cameraId];
+  if (!r || !r.frameReady || r.started) return;
+  const {canvas, ctx} = instance;
+  ctx.drawImage(r.video, 0, 0, canvas.width, canvas.height);
+  const roi = r.draft || r.roi;
+  if (roi) {
+    ctx.strokeStyle = 'red';
+    ctx.lineWidth = Math.max(2, canvas.width / 480);
+    ctx.strokeRect(roi.x1 * canvas.width / 480, roi.y1 * canvas.height / 270,
+                   (roi.x2 - roi.x1) * canvas.width / 480, (roi.y2 - roi.y1) * canvas.height / 270);
+  }
+}
+function discardReplay(cameraId) {
+  const r = replays[cameraId];
+  if (!r) return;
+  delete replays[cameraId];
+  r.transfer?.abort();
+  r.video?.removeAttribute?.('src');
+  if (r.url) URL.revokeObjectURL(r.url);
+}
+function stopStream(instance) {
+  instance.playing = false;
+  instance.controller?.abort();
+  instance.generation++;
+  clearTimeout(instance.retryTimer);
+  clearTimeout(instance.cameraTimeout);
+  instance.pendingFrame?.bitmap.close?.();
+  instance.currentFrame?.bitmap.close?.();
+  instance.pendingFrame = instance.currentFrame = null;
+  instance.streamEnded = false;
+  updatePlaybackButton(instance);
+}
+
+// 1. The operator picks an MP4: live monitoring of this camera pauses, the upload starts at once, and the
+// first frame is shown in this card's own video area for drawing the protected area.
+async function mp4Chosen(cameraId, input) {
+  const file = input.files[0];
+  input.value = '';
+  const instance = cameraInstances[cameraId];
+  if (!file || instance.pausing) return;
+  discardReplay(cameraId);
+  const live = !handDebugReplay[cameraId];
+  stopStream(instance);
+  handDebugReplay[cameraId] = false;
+  instance.replayConfig = null;
+  instance.ctx.clearRect(0, 0, instance.canvas.width, instance.canvas.height);
+  updateStrip(cameraId, null);
+  const r = replays[cameraId] = {file, url: URL.createObjectURL(file), video: null, frameReady: false, roi: null,
+                                 draft: null, uploaded: false, started: false, ended: false, failed: null,
+                                 duration: NaN, elapsed: NaN, upload: null, transfer: null};
+  setDescription(cameraId, `MP4 · ${file.name}`);
+  showCameraOverlay(cameraId, 'Loading the first frame…');
+  updateReplayBar(cameraId);
+  if (live && instance.monitoring === 'active') {
+    // Pause this camera's live worker now (it is resumed by Back to Live).
+    instance.pausing = true;
+    try {
+      const response = await fetch(`/pause_camera/${cameraId}?source_mode=live`, {method: 'POST'});
+      if (response.ok) instance.monitoring = 'paused';
+    } catch (error) {
+      // The upload below also asks the server to pause live monitoring.
+    } finally {
+      instance.pausing = false;
+    }
+  }
+  if (replays[cameraId] !== r) return;
+  loadFirstFrame(cameraId, r);
+  uploadReplay(cameraId, r);
+}
+function loadFirstFrame(cameraId, r) {
+  const video = document.createElement('video');
+  video.preload = 'auto'; video.muted = true; video.playsInline = true;
+  r.video = video;
+  video.addEventListener('loadeddata', () => {
+    if (replays[cameraId] !== r || r.started) return;
+    video.pause();
+    r.duration = video.duration;
+    r.frameReady = true;
+    const canvas = cameraInstances[cameraId].canvas;
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    hideOfflineOverlay(cameraId);
+    drawSetupFrame(cameraId);
+    updateReplayBar(cameraId);
+  }, {once: true});
+  video.addEventListener('error', () => {
+    if (replays[cameraId] !== r || r.started) return;
+    r.failed = 'This browser cannot show this MP4. Use an H.264 MP4, or choose Back to Live.';
+    showCameraOverlay(cameraId, r.failed);
+    r.transfer?.abort();
+    updateReplayBar(cameraId);
+  }, {once: true});
+  video.src = r.url;
+  video.load();
+}
+function uploadReplay(cameraId, r) {
+  const fd = settingsForm(cameraId, 'mp4');
+  fd.append('video', r.file);
+  fd.append('pause_live', '1');
+  r.transfer = eyeceptUpload(`/hand_debug_config/${cameraId}`, fd, (sent, size, done) => {
+    if (replays[cameraId] !== r) return;
+    r.upload = {sent, size: size || r.file.size, done};
+    updateReplayBar(cameraId);
+  });
+  r.transfer.promise.then(result => {
+    if (replays[cameraId] !== r) return;
+    r.transfer = null;
+    const data = result.data || {};
+    if (!result.ok) throw new Error(data.error || `The server rejected the upload (HTTP ${result.status}).`);
+    if (!sameHandSettings(data, expectedSettings('mp4'))) {
+      throw new Error('The server did not apply the monitoring configuration. Choose the MP4 again.');
+    }
+    r.uploaded = true;
+    if (data.live_monitoring) cameraInstances[cameraId].monitoring = data.live_monitoring;
+    updateReplayBar(cameraId);
+    maybeStartReplay(cameraId);
+  }).catch(error => {
+    if (replays[cameraId] !== r) return;
+    r.transfer = null;
+    r.failed = r.failed || error.message;   // keep the reason the upload was stopped (e.g. an unreadable MP4)
+    updateReplayBar(cameraId);
+  });
+}
+// 2. A valid protected area on the first frame and a finished upload start processing from the first frame.
+function setupRoiDrawn(cameraId, roi) {
+  const r = replays[cameraId];
+  if (!r || r.started || r.failed) return;
+  r.roi = roi;
+  drawSetupFrame(cameraId);
+  updateReplayBar(cameraId);
+  maybeStartReplay(cameraId);
+}
+async function maybeStartReplay(cameraId) {
+  const r = replays[cameraId];
+  if (!r || r.started || r.failed || !r.uploaded || !r.roi) return;
+  r.started = true;
+  try {
+    await saveReplayROI(cameraId, r.roi);
+  } catch (error) {
+    if (replays[cameraId] !== r) return;
+    r.started = false; r.roi = null;
+    drawSetupFrame(cameraId);
+    const text = document.getElementById(`replay-text-${cameraId}`);
+    updateReplayBar(cameraId);
+    text.textContent = error.message;
+    return;
+  }
+  if (replays[cameraId] !== r) return;
+  const instance = cameraInstances[cameraId];
+  handDebugReplay[cameraId] = true;
+  instance.replayConfig = expectedSettings('mp4');
+  instance.playing = true;
+  updatePlaybackButton(instance);
+  updateReplayBar(cameraId);
+  loadCamera(cameraId);
+}
+// 3. Back to Live: release the MP4 and resume this camera's live monitoring with its own live ROI.
+async function backToLive(cameraId) {
+  const instance = cameraInstances[cameraId];
+  if (instance.pausing) return;
+  discardReplay(cameraId);
+  stopStream(instance);
+  handDebugReplay[cameraId] = false;
+  instance.replayConfig = null;
+  instance.ctx.clearRect(0, 0, instance.canvas.width, instance.canvas.height);
+  updateReplayBar(cameraId);
+  await startLive(cameraId);
+}
+
+// ---- Live monitoring ---------------------------------------------------------------------------------------
+// Start applies the final configuration and starts the worker on the server; the replay session is passed so
+// that a replay still running on this card is stopped first.
+async function startLive(cameraId) {
+  const instance = cameraInstances[cameraId];
+  instance.pausing = true;
+  describeLive(cameraId, 'starting');
+  try {
+    const response = await fetch(`/hand_debug_config/${cameraId}`, {method: 'POST', body: settingsForm(cameraId, 'live')});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Unable to start camera');
+    if (!sameHandSettings(data, expectedSettings('live'))) throw new Error('The server did not apply the monitoring configuration.');
+    instance.monitoring = 'active';
+  } catch (error) {
+    describeLive(cameraId, instance.monitoring);
+    showCameraOverlay(cameraId, error.message);
+    return false;
+  } finally {
+    instance.pausing = false;
+  }
+  describeLive(cameraId, 'active');
+  instance.playing = true;
+  instance.retryDelay = 1000;
+  updatePlaybackButton(instance);
+  loadCamera(cameraId);
+  return true;
+}
+
+async function decodeMonitorJpeg(bytes) {
+    const blob = new Blob([bytes], {type:'image/jpeg'});
+    if (globalThis.createImageBitmap) return createImageBitmap(blob);
+    const img = new Image();
+    const url = URL.createObjectURL(blob);
+    try {
+        await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+        return img;
+    } finally { URL.revokeObjectURL(url); }
+}
+
+async function consumeMonitorStream(instance, url, generation, expectedSource, expectedSession) {
+    // Every processed frame names its configuration: anything other than the final configuration is refused.
+    const expectedConfig = expectedSettings(expectedSource);
+    try {
+        const response = await fetch(url, {signal:instance.controller.signal, cache:'no-store'});
+        if (!response.ok || !response.body) {
+            const error = new Error((await response.text()).slice(0, 180) || 'Unable to open video stream');
+            error.terminal = [400, 403, 404, 409].includes(response.status);
+            throw error;
+        }
+        const reader = response.body.getReader();
+        const parser = new EyeceptFrameParser();
+        try {
+            for (;;) {
+                const {value, done} = await reader.read();
+                if (done) break;
+                for (const item of parser.push(value)) {
+                    if (generation !== instance.generation || !instance.playing) return;
+                    const meta = item.metadata;
+                    if (String(meta.camera_id) !== String(instance.id) || meta.source !== expectedSource ||
+                        (expectedSource === 'mp4' && meta.replay_session_id !== expectedSession)) continue;
+                    if (typeof meta.session_id !== 'string' || !Number.isInteger(meta.frame)) throw new Error('Missing frame identity');
+                    if (instance.streamId && instance.streamId !== meta.session_id) throw new Error('Stream session changed unexpectedly');
+                    const frameSettings = {hand_model: meta.hand_model, reid_mode: meta.reid_mode, source_mode: meta.source,
+                        departure_mode: meta.departure_mode, departure_value: meta.departure_value};
+                    if (!sameHandSettings(expectedConfig, frameSettings)) {
+                        instance.controller.abort();
+                        const error = new Error(expectedSource === 'mp4'
+                            ? 'This MP4 was processed with a different configuration. Choose the MP4 again.'
+                            : 'This camera runs with a different configuration. Press Pause, then ▶ to restart it.');
+                        error.terminal = true;
+                        throw error;
+                    }
+                    instance.streamId = meta.session_id;
+                    const bitmap = await decodeMonitorJpeg(item.jpeg);
+                    if (generation !== instance.generation || !instance.playing) { bitmap.close?.(); return; }
+                    instance.pendingFrame?.bitmap.close?.();
+                    instance.pendingFrame = {bitmap, metadata:meta};
+                    instance.retryDelay = 1000;
+                }
+            }
+        } finally { reader.releaseLock(); }
+        if (generation !== instance.generation || !instance.playing) return;
+        if (expectedSource === 'mp4') {
+            if (!instance.streamId) throw new Error('The MP4 ended before any processed frames arrived.');
+            // The last processed frame stays on screen; the card does not switch back to live by itself.
+            instance.streamEnded = true;
+            const r = replays[instance.id];
+            if (r) { r.ended = true; updateReplayBar(instance.id); findSavedVideo(instance.id, r); }
+        } else if (expectedSource === 'live') {
+            throw new Error('Live stream ended');
+        }
+    } catch (error) {
+        if (error.name !== 'AbortError' && generation === instance.generation) {
+            clearTimeout(instance.cameraTimeout);
+            instance.cameraLoaded = false;
+            instance.pendingFrame?.bitmap.close?.(); instance.pendingFrame = null;
+            instance.currentFrame?.bitmap.close?.(); instance.currentFrame = null;
+            instance.ctx.clearRect(0,0,instance.canvas.width,instance.canvas.height);
+            updateStrip(instance.id, null);
+            const canRetry = expectedSource === 'live' && !error.terminal;
+            const message = canRetry ? 'Live stream unavailable. Reconnecting…' : error.message;
+            if (instance.playing) showCameraOverlay(instance.id, message);
+            const r = replays[instance.id];
+            if (expectedSource === 'mp4' && r) { r.failed = error.message; updateReplayBar(instance.id); }
+            if (canRetry && instance.playing) {
+                instance.retryTimer = setTimeout(() => {
+                    if (instance.generation === generation && instance.playing) loadCamera(instance.id);
+                }, instance.retryDelay);
+                instance.retryDelay = Math.min(instance.retryDelay * 2, 10000);
+            } else if (error.terminal) {
+                instance.playing = false;
+                updatePlaybackButton(instance);
+            }
+        }
+    }
+}
+
 function loadCamera(cameraId){
-
     const instance = cameraInstances[cameraId];
-
     if(!instance)
         return;
-
     instance.cameraLoaded = false;
-
+    instance.streamEnded = false;
+    instance.streamId = null;
+    clearTimeout(instance.retryTimer);
+    instance.retryTimer = null;
+    instance.controller?.abort();
+    instance.controller = new AbortController();
+    instance.generation++;
+    instance.pendingFrame?.bitmap.close?.();
+    instance.currentFrame?.bitmap.close?.();
+    instance.pendingFrame = instance.currentFrame = null;
+    const replay = handDebugReplay[cameraId];
+    // Starting an MP4 keeps its first frame (with the protected area) on screen until processed frames replace it.
+    if (!(replay && replays[cameraId]?.frameReady)) instance.ctx.clearRect(0, 0, instance.canvas.width, instance.canvas.height);
+    updateStrip(cameraId, null);
     clearTimeout(instance.cameraTimeout);
-
+    showCameraOverlay(cameraId, replay ? 'Processing the MP4…' : 'Connecting to camera…');
     instance.cameraTimeout = setTimeout(() => {
-
-        if(!instance.cameraLoaded && instance.playing){
-
-            showOfflineOverlay(cameraId);
+        if (!instance.cameraLoaded && instance.playing) {
+            showCameraOverlay(cameraId, 'Waiting for processed frames…');
         }
-
-    }, 4000);
-
-    instance.img.src =
-        "/video_feed/" + cameraId + "?" + Date.now();
+    }, replay ? 90000 : 12000);
+    const params = new URLSearchParams({source_mode: replay ? 'mp4' : 'live',
+      session_id: replaySessionId(cameraId), cache: Date.now()});
+    consumeMonitorStream(instance, "/video_feed/" + cameraId + "?" + params,
+        instance.generation, replay ? 'mp4' : 'live', replaySessionId(cameraId));
 }
 
-
-
-
-
-
-function showOfflineOverlay(cameraId){
-
-    document.getElementById(
-        "cameraOverlay-" + cameraId
-    ).style.display = "flex";
-
-    document.getElementById(
-        "overlayIcon-" + cameraId
-    ).className = "fas fa-video-slash";
-
-    document.getElementById(
-        "overlayText-" + cameraId
-    ).innerText =
-        "Camera is offline or not configured properly";
+function setCameraControlsAvailable(cameraId, available){
+    const panel = cameraPanel(cameraId);
+    if (!panel) return;
+    const roiButton = panel.querySelector(".roi-btn");
+    if (!roiButton) return;
+    roiButton.disabled = !available;
+    if (!available) window.bootstrap?.Tooltip?.getInstance(roiButton)?.hide();
 }
 
+function showCameraOverlay(cameraId, message){
+    setCameraControlsAvailable(cameraId, false);
+    document.getElementById("cameraOverlay-" + cameraId).style.display = "flex";
+    document.getElementById("overlayIcon-" + cameraId).className = "fas fa-video-slash";
+    document.getElementById("overlayText-" + cameraId).innerText = message;
+}
 
 function hideOfflineOverlay(cameraId){
-
-    document.getElementById(
-        "cameraOverlay-" + cameraId
-    ).style.display = "none";
+    setCameraControlsAvailable(cameraId, true);
+    document.getElementById("cameraOverlay-" + cameraId).style.display = "none";
 }
 
+function showStoppedCamera(instance, monitoring){
+    const paused = monitoring === 'paused';
+    describeLive(instance.id, monitoring);
+    updateStrip(instance.id, null);
+    showCameraOverlay(instance.id, paused ? 'Live monitoring is paused. Press ▶ to resume it.'
+                                          : 'Live monitoring is not running. Press ▶ to start it.');
+}
 
-function checkCameraStatus(cameraId){
+function stopViewing(instance){
+    // Local only: closes this tab's view. The server decides whether the camera keeps monitoring.
+    instance.playing = false;
+    instance.controller?.abort();
+    instance.generation++;
+    clearTimeout(instance.retryTimer);
+    clearTimeout(instance.cameraTimeout);
+    updatePlaybackButton(instance);
+}
 
+async function checkCameraStatus(cameraId){
     const instance = cameraInstances[cameraId];
-
-    if(!instance || !instance.playing)
-        return;
-
-    fetch("/camera_status/" + cameraId)
-
-    .then(response => response.json())
-
-    .then(data => {
-
-        if(data.status === "ok"){
-
-            hideOfflineOverlay(cameraId);
-
-            if(!instance.wasOnline){
-
-                instance.wasOnline = true;
-
-                loadCamera(cameraId);
+    if (instance.statusPending || instance.pausing || handDebugReplay[cameraId] || replays[cameraId]) return;
+    instance.statusPending = true;
+    const generation = instance.generation;
+    try {
+        // probe=0: a status request never opens the camera, and never starts or stops monitoring.
+        const response = await fetch("/camera_status/" + cameraId + "?probe=0", {cache:'no-store'});
+        if (!response.ok) return;
+        const {status, monitoring, gpu_failure} = await response.json();
+        if (generation !== instance.generation || instance.pausing || handDebugReplay[cameraId] || replays[cameraId]) return;
+        if (monitoring) {
+            instance.monitoring = monitoring;
+            if (monitoring !== 'active') {
+                if (instance.playing) stopViewing(instance);
+                showStoppedCamera(instance, monitoring);
+                return;
             }
-
-        }else{
-
-            instance.wasOnline = false;
-
-            instance.img.src = "";
-
-            showOfflineOverlay(cameraId);
+            if (!instance.playing && status !== 'disabled' && status !== 'invalid') {
+                // Started by an operator (here or in another tab): view the existing worker.
+                instance.playing = true;
+                instance.retryDelay = 1000;
+                updatePlaybackButton(instance);
+                describeLive(cameraId, 'active');
+                loadCamera(cameraId);
+                return;
+            }
         }
-
-    })
-
-    .catch(() => {
-
-        instance.wasOnline = false;
-
-        instance.img.src = "";
-
-        showOfflineOverlay(cameraId);
-    });
+        if (!instance.playing) return;
+        if (gpu_failure) {
+            // NVIDIA execution modes never fall back to CPU: the AI pipeline is unavailable until fixed.
+            describeLive(cameraId, 'offline');
+            showCameraOverlay(cameraId, 'GPU inference is unavailable, so monitoring stopped: ' + gpu_failure);
+            return;
+        }
+        if (status === 'ok') {
+            describeLive(cameraId, 'active');
+        } else if (status === 'fail') {
+            describeLive(cameraId, 'offline');
+            updateStrip(cameraId, null);
+            showCameraOverlay(cameraId, 'Camera is offline. Reconnecting…');
+        } else if (status === 'disabled' || status === 'invalid') {
+            setDescription(cameraId, `${cameraPanel(cameraId).dataset.cameraType} · ${status === 'disabled' ? 'Disabled' : 'Invalid source'}`);
+            showCameraOverlay(cameraId, status === 'disabled' ? 'Camera is disabled' : 'Check Camera Management');
+        }
+    } catch {
+        // The independent stream request remains responsible for reconnecting.
+    } finally {
+        instance.statusPending = false;
+    }
 }
 
 function checkAllCameraStatuses(){
-
     Object.keys(cameraInstances).forEach(cameraId => {
         checkCameraStatus(cameraId);
     });
 }
 
-
-
-setInterval(
-    checkAllCameraStatuses,
-    5000
-);
-
+setInterval(checkAllCameraStatuses, 5000);
 
 function getCanvasPoint(instance, event){
-
-    const rect =
-        instance.canvas.getBoundingClientRect();
-
+    const rect = instance.canvas.getBoundingClientRect();
     return {
-        x:
-            (event.clientX - rect.left) *
-            (instance.canvas.width / rect.width),
-
-        y:
-            (event.clientY - rect.top) *
-            (instance.canvas.height / rect.height)
+        x: (event.clientX - rect.left) * (instance.canvas.width / rect.width),
+        y: (event.clientY - rect.top) * (instance.canvas.height / rect.height)
     };
 }
-
+function canvasRoi(instance) {
+    // ROI coordinates are stored on the 480x270 reference grid, as before.
+    const x1 = Math.min(instance.startX, instance.endX), y1 = Math.min(instance.startY, instance.endY);
+    const x2 = Math.max(instance.startX, instance.endX), y2 = Math.max(instance.startY, instance.endY);
+    return {x1: Math.round(x1 * 480 / instance.canvas.width), y1: Math.round(y1 * 270 / instance.canvas.height),
+            x2: Math.round(x2 * 480 / instance.canvas.width), y2: Math.round(y2 * 270 / instance.canvas.height)};
+}
+function settingUp(cameraId) {
+    const r = replays[cameraId];
+    return Boolean(r && r.frameReady && !r.started && !r.failed);
+}
 
 Object.values(cameraInstances).forEach(instance => {
-
     const cameraId = instance.id;
 
-    instance.img.onload = function(){
-
-        instance.cameraLoaded = true;
-        instance.wasOnline = true;
-
-        clearTimeout(
-            instance.cameraTimeout
-        );
-
-        instance.canvas.width =
-            instance.img.naturalWidth;
-
-        instance.canvas.height =
-            instance.img.naturalHeight;
-
-        hideOfflineOverlay(cameraId);
-    };
-
-
-    instance.img.onerror = function(){
-
-        instance.cameraLoaded = false;
-        instance.wasOnline = false;
-
-        if(instance.playing){
-            showOfflineOverlay(cameraId);
-        }
-    };
-
-
-    instance.canvas.addEventListener(
-    "mousedown",
-    (e) => {
-
-        if(!instance.playing)
+    instance.canvas.addEventListener("mousedown", (e) => {
+        if(!instance.playing && !settingUp(cameraId))
             return;
-
         instance.drawing = true;
+        const point = getCanvasPoint(instance, e);
+        instance.startX = instance.endX = point.x;
+        instance.startY = instance.endY = point.y;
+    });
 
-        const point =
-            getCanvasPoint(instance, e);
-
-        instance.startX = point.x;
-        instance.startY = point.y;
-
-        instance.endX = point.x;
-        instance.endY = point.y;
-    }
-);
-
-    instance.canvas.addEventListener(
-    "mousemove",
-    (e) => {
-
+    instance.canvas.addEventListener("mousemove", (e) => {
         if(!instance.drawing)
             return;
-
-        const point =
-            getCanvasPoint(instance, e);
-
+        const point = getCanvasPoint(instance, e);
         instance.endX = point.x;
         instance.endY = point.y;
-    }
-);
-
-
-    instance.canvas.addEventListener(
-    "mouseup",
-    (e) => {
-
-        if(!instance.playing)
-            return;
-
-        instance.drawing = false;
-
-        const point =
-            getCanvasPoint(instance, e);
-
-        instance.endX = point.x;
-        instance.endY = point.y;
-
-        const x1 =
-            Math.min(
-                instance.startX,
-                instance.endX
-            );
-
-        const y1 =
-            Math.min(
-                instance.startY,
-                instance.endY
-            );
-
-        const x2 =
-            Math.max(
-                instance.startX,
-                instance.endX
-            );
-
-        const y2 =
-            Math.max(
-                instance.startY,
-                instance.endY
-            );
-
-        if(x2 <= x1 || y2 <= y1)
-            return;
-
-        fetch("/set_roi", {
-
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
-            body: JSON.stringify({
-                camera_id: cameraId,
-                x1: x1,
-                y1: y1,
-                x2: x2,
-                y2: y2
-            })
-        });
-    }
-);
-
-    instance.canvas.addEventListener(
-    "mouseleave",
-    () => {
-
-        if(!instance.drawing)
-            return;
-
-        instance.drawing = false;
-    }
-);
-
-//loadCamera(cameraId);
-checkCameraStatus(cameraId);
-
-
-});
-
-
-function draw(){
-
-    Object.values(cameraInstances).forEach(instance => {
-
-        if(
-            instance.img.complete &&
-            instance.img.naturalWidth > 0 &&
-            instance.playing
-        ){
-
-            instance.ctx.drawImage(
-                instance.img,
-                0,
-                0,
-                instance.canvas.width,
-                instance.canvas.height
-            );
-
-            if(instance.drawing){
-
-                const x =
-                    Math.min(
-                        instance.startX,
-                        instance.endX
-                    );
-
-                const y =
-                    Math.min(
-                        instance.startY,
-                        instance.endY
-                    );
-
-                const w =
-                    Math.abs(
-                        instance.endX -
-                        instance.startX
-                    );
-
-                const h =
-                    Math.abs(
-                        instance.endY -
-                        instance.startY
-                    );
-
-                instance.ctx.strokeStyle = "red";
-                instance.ctx.lineWidth = 2;
-
-                instance.ctx.strokeRect(
-                    x,
-                    y,
-                    w,
-                    h
-                );
-            }
+        if (settingUp(cameraId)) {
+            replays[cameraId].draft = canvasRoi(instance);
+            drawSetupFrame(cameraId);
         }
     });
 
+    instance.canvas.addEventListener("mouseup", (e) => {
+        if(!instance.drawing)
+            return;
+        instance.drawing = false;
+        const point = getCanvasPoint(instance, e);
+        instance.endX = point.x;
+        instance.endY = point.y;
+        const roi = canvasRoi(instance);
+        if (settingUp(cameraId)) {
+            const r = replays[cameraId];
+            r.draft = null;
+            if (roi.x2 - roi.x1 < 3 || roi.y2 - roi.y1 < 3) {
+                drawSetupFrame(cameraId);
+                return;
+            }
+            setupRoiDrawn(cameraId, roi);
+            return;
+        }
+        if(!instance.playing || roi.x2 <= roi.x1 || roi.y2 <= roi.y1)
+            return;
+        fetch("/set_roi", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                camera_id: cameraId,
+                source_mode: handDebugReplay[cameraId] ? 'mp4' : 'live',
+                session_id: replaySessionId(cameraId),
+                ...roi
+            })
+        });
+    });
+
+    instance.canvas.addEventListener("mouseleave", () => {
+        if(!instance.drawing)
+            return;
+        instance.drawing = false;
+        if (settingUp(cameraId)) {
+            replays[cameraId].draft = null;
+            drawSetupFrame(cameraId);
+        }
+    });
+
+    // Opening the page never starts inference. Ask the server whether this camera is being
+    // monitored (probe=0 never opens the device) and only then join its existing live worker.
+    updatePlaybackButton(instance);
+    showCameraOverlay(cameraId, 'Checking camera…');
+    checkCameraStatus(cameraId);
+});
+
+function draw(){
+    Object.values(cameraInstances).forEach(instance => {
+        if(instance.playing && instance.pendingFrame){
+            instance.currentFrame?.bitmap.close?.();
+            instance.currentFrame = instance.pendingFrame;
+            instance.pendingFrame = null;
+            const bitmap = instance.currentFrame.bitmap;
+            if(instance.canvas.width !== bitmap.width || instance.canvas.height !== bitmap.height){
+                instance.canvas.width = bitmap.width; instance.canvas.height = bitmap.height;
+            }
+            instance.cameraLoaded = true;
+            clearTimeout(instance.cameraTimeout);
+            hideOfflineOverlay(instance.id);
+            const meta = instance.currentFrame.metadata;
+            updateStrip(instance.id, meta);
+            if (meta.source === 'mp4') {
+                const r = replays[instance.id];
+                if (r && meta.recording_file) r.recordingFile = meta.recording_file;
+                if (r && Math.floor(meta.elapsed) !== Math.floor(r.elapsed)) {
+                    r.elapsed = meta.elapsed;
+                    updateReplayBar(instance.id);
+                } else if (r) {
+                    r.elapsed = meta.elapsed;
+                }
+            }
+        }
+        if(instance.playing && instance.currentFrame){
+            instance.ctx.drawImage(instance.currentFrame.bitmap, 0, 0, instance.canvas.width, instance.canvas.height);
+            if(instance.drawing){
+                instance.ctx.strokeStyle = "red";
+                instance.ctx.lineWidth = 2;
+                instance.ctx.strokeRect(Math.min(instance.startX, instance.endX), Math.min(instance.startY, instance.endY),
+                                        Math.abs(instance.endX - instance.startX), Math.abs(instance.endY - instance.startY));
+            }
+        }
+    });
     requestAnimationFrame(draw);
 }
 
 draw();
 
-function toggleCamera(cameraId){
+function updatePlaybackButton(instance) {
+    const icon = document.getElementById(`toggleIcon-${instance.id}`);
+    icon.className = instance.playing ? "fas fa-pause" : "fas fa-play";
+    const button = icon.closest("button");
+    const label = instance.playing ? "Pause camera" : "Start Stream";
+    button.setAttribute("aria-label", label);
+    button.setAttribute("data-bs-title", label);
+    const tooltip = window.bootstrap?.Tooltip?.getInstance(button);
+    tooltip?.hide();
+    tooltip?.setContent({".tooltip-inner": label});
+}
 
+async function toggleCamera(cameraId) {
     const instance = cameraInstances[cameraId];
+    if (instance.pausing) return;
+    const r = replays[cameraId];
+    // While an MP4 is being prepared on this card, Play/Pause waits for it (Back to Live cancels it).
+    if (r && !r.started) return;
 
-    if(!instance)
+    if (!instance.playing) {
+        if (handDebugReplay[cameraId]) {
+            if (r?.ended) return;   // a finished MP4 keeps its last frame
+            instance.playing = true;
+            instance.retryDelay = 1000;
+            updatePlaybackButton(instance);
+            loadCamera(cameraId);
+            return;
+        }
+        await startLive(cameraId);
         return;
+    }
 
-    const overlay =
-        document.getElementById(
-            "cameraOverlay-" + cameraId
-        );
-
-    if(instance.playing){
-
-
-        fetch("/pause_camera/" + cameraId, {
-            method: "POST"
-        });
-
-        instance.img.src = "";
-
-        overlay.style.display = "none";
-
-        document.getElementById(
-            "overlayIcon-" + cameraId
-        ).className = "fas fa-play";
-
-        document.getElementById(
-            "overlayText-" + cameraId
-        ).innerText = "";
-
-        document.getElementById(
-            "toggleIcon-" + cameraId
-        ).className = "fas fa-play";
-
-        instance.playing = false;
-
-
-        const pauseButton = document.getElementById("toggleIcon-" + cameraId).closest("button");
-        const pauseTooltip = window.bootstrap?.Tooltip?.getInstance(pauseButton);
-
-        pauseTooltip?.hide();
-        pauseTooltip?.setContent({
-            ".tooltip-inner": "Resume live monitoring"
-        });
-
-        pauseButton.setAttribute("aria-label", "Resume camera");
-
-
-    }else{
-
-        overlay.style.display = "none";
-
-        document.getElementById(
-            "toggleIcon-" + cameraId
-        ).className = "fas fa-pause";
-
-        instance.playing = true;
-
-        const resumeButton = document.getElementById("toggleIcon-" + cameraId).closest("button");
-        const resumeTooltip = window.bootstrap?.Tooltip?.getInstance(resumeButton);
-
-        resumeTooltip?.hide();
-        resumeTooltip?.setContent({
-            ".tooltip-inner": "Pause live monitoring"
-        });
-
-        resumeButton.setAttribute("aria-label", "Pause camera");
-
-        instance.wasOnline = false;
-
-        checkCameraStatus(cameraId);
+    instance.pausing = true;
+    instance.playing = false;
+    instance.controller?.abort();
+    instance.generation++;
+    clearTimeout(instance.retryTimer);
+    clearTimeout(instance.cameraTimeout);
+    updatePlaybackButton(instance);
+    setCameraControlsAvailable(cameraId, false);
+    const params = new URLSearchParams({source_mode: handDebugReplay[cameraId] ? 'mp4' : 'live',
+        session_id: replaySessionId(cameraId)});
+    try {
+        const response = await fetch("/pause_camera/" + cameraId + "?" + params, {method:"POST"});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to pause camera');
+        if (handDebugReplay[cameraId]) {
+            document.getElementById("cameraOverlay-" + cameraId).style.display = "none";
+            const text = document.getElementById(`replay-text-${cameraId}`);
+            text.textContent = 'Paused · ' + text.textContent;
+        } else {
+            // The live worker is stopped on the server and stays stopped until Start.
+            instance.monitoring = 'paused';
+            showStoppedCamera(instance, 'paused');
+        }
+    } catch (error) {
+        showCameraOverlay(cameraId, error.message);
+    } finally {
+        instance.pausing = false;
     }
 }
 
-
 function confirmResetROI(cameraId){
-
+    const cameraName = cameraPanel(cameraId)?.querySelector("h5")?.textContent.trim() || "this camera";
     showConfirmModal(
-        "Are you sure you want to clear the ROI?",
+        `Are you sure you want to clear the ROI for ${cameraName}?`,
         function () {
             resetROI(cameraId);
         }
     );
-
 }
 
+function closeConfirmModal() {
+    const confirmModal = window.bootstrap?.Modal?.getInstance(document.getElementById("confirmModal"));
+    if (confirmModal) confirmModal.hide();
+}
 
 function resetROI(cameraId){
-
+    const instance = cameraInstances[cameraId];
+    instance.drawing = false;
+    instance.startX = instance.startY = instance.endX = instance.endY = 0;
+    if (settingUp(cameraId)) {
+        // Not processed yet: clear the area drawn on the first frame.
+        replays[cameraId].roi = null;
+        drawSetupFrame(cameraId);
+        updateReplayBar(cameraId);
+        closeConfirmModal();
+        return;
+    }
     fetch("/reset_roi", {
-
         method: "POST",
-
-        headers: {
-            "Content-Type": "application/json"
-        },
-
+        headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
-            camera_id: cameraId
+            camera_id: cameraId,
+            source_mode: handDebugReplay[cameraId] ? 'mp4' : 'live',
+            session_id: replaySessionId(cameraId)
         })
-
     })
-
     .then(response => {
-
         if(!response.ok)
             throw new Error("Failed to reset ROI");
-
-        const instance =
-            cameraInstances[cameraId];
-
-        instance.drawing = false;
-
-        instance.startX = 0;
-        instance.startY = 0;
-        instance.endX = 0;
-        instance.endY = 0;
-
-        const confirmModal =
-            window.bootstrap.Modal.getInstance(
-                document.getElementById("confirmModal")
-            );
-
-        if (confirmModal) {
-            confirmModal.hide();
-        }
+        closeConfirmModal();
     })
-
     .catch(error => {
         console.error(error);
     });
 }
 
-
-
-
 let lastAlertId = null;
+let fetchingAlerts = false;
+const pendingWarnings = [];
 
-fetch("/latest_alert")
-
-.then(r => r.json())
-
-.then(data => {
-
-    if(data.status == "ok"){
-
-        lastAlertId = data.id;
-    }
-});
-
+function nextWarning() {
+    const modal = document.getElementById('alertModal');
+    if (modal && modal.style.display !== 'flex' && pendingWarnings.length) showAlert(pendingWarnings.shift());
+}
+async function checkAlerts() {
+    if (fetchingAlerts) return;
+    fetchingAlerts = true;
+    try {
+        if (lastAlertId === null) {
+            const initial = await (await fetch('/latest_alert')).json();
+            lastAlertId = initial.id || 0;
+        } else {
+            const result = await (await fetch('/latest_alert?after=' + lastAlertId)).json();
+            for (const alert of result.alerts || []) {
+                lastAlertId = alert.id;
+                pendingWarnings.push(alert);
+            }
+            nextWarning();
+        }
+    } finally { fetchingAlerts = false; }
+}
+checkAlerts();
 setInterval(checkAlerts, 2000);
 
-function checkAlerts(){
-
-    fetch("/latest_alert")
-
-    .then(r => r.json())
-
-    .then(data => {
-
-        if(data.status != "ok")
-            return;
-
-        if(data.id == lastAlertId)
-            return;
-
-        lastAlertId = data.id;
-
-        showAlert(data);
-
-    });
-
-}
-
 function showAlert(data){
-
-    document.getElementById("alertModal")
-    .style.display = "flex";
-
-    document.getElementById("alertTitle")
-    .innerText =
-    data.threat_level + " Threat Detected";
-
-    document.getElementById("alertText")
-    .innerText =
-    data.reason;
-
-    let sound =
-    document.getElementById("alertSound");
-
+    document.getElementById("alertModal").style.display = "flex";
+    document.getElementById("alertTitle").innerText =
+    (Number(data.level) === 2 ? "Level 2 — Notify" : Number(data.level) === 3 ? "Level 3 — Alarm" : data.threat_level + " Threat Detected");
+    document.getElementById("alertText").innerText = data.reason;
+    let sound = document.getElementById("alertSound");
     sound.pause();
-
     sound.currentTime = 0;
-
     const promise = sound.play();
-
     if (promise !== undefined) {
-
-        promise
-        .then(() => {})
-        .catch(error => {
-            console.log(error);
-        });
+        promise.then(() => {}).catch(error => { console.log(error); });
     }
 }
 
 function closeAlert(){
-
-    document.getElementById("alertModal")
-    .style.display = "none";
+    document.getElementById("alertModal").style.display = "none";
+    nextWarning();
 }
 
 let audioUnlocked = false;
 
 function unlockAudio(){
-
     if(audioUnlocked) return;
-
-    let sound =
-    document.getElementById("alertSound");
-
+    let sound = document.getElementById("alertSound");
     sound.volume = 0;
-
     const p = sound.play();
-
     if(p !== undefined){
-
         p.then(() => {
-
             sound.pause();
-
             sound.currentTime = 0;
-
             sound.volume = 1;
-
             audioUnlocked = true;
-
-        })
-
-        .catch(() => {});
+        }).catch(() => {});
     }
 }
 
-document.addEventListener(
-    "click",
-    unlockAudio,
-    { once:true }
-);
-
-document.addEventListener(
-    "touchstart",
-    unlockAudio,
-    { once:true }
-);
+document.addEventListener("click", unlockAudio, { once:true });
+document.addEventListener("touchstart", unlockAudio, { once:true });
 
 </script>
 
@@ -957,4 +1299,7 @@ document.addEventListener("DOMContentLoaded", function () {
         type="audio/mpeg">
 
 </audio>
+<!-- Behavioral Assessment section inside the Level 2 / Level 3 alert pop-up (advisory; behaviour_learning/README.md) -->
+<link rel="stylesheet" href="/assets/css/behavior_assessment.css">
+<script src="/assets/js/behavior_assessment.js"></script>
 {% endblock %}

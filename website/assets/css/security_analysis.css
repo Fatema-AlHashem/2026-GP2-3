@@ -1,0 +1,109 @@
+/* The shared operator template supplies navigation, typography and page geometry. */
+.security-analysis {
+  --ink: #314d6e;
+  --muted: #63748a;
+  --navy: #3f628b;
+  --blue: #4777b5;
+  --line: #d6e0eb;
+  --high: #c7333c;
+  --medium: #e38623;
+  --other: #4a84ce;
+  container-type: inline-size;
+}
+
+.security-analysis .analysis-heading, .security-analysis .panel-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.security-analysis .analysis-heading { margin-bottom: 8px; }
+.security-analysis .analysis-heading h4, .security-analysis h5, .security-analysis p { margin: 0; }
+.security-analysis button, .security-analysis select, .security-analysis dialog { font-family: inherit; color: inherit; }
+.security-analysis button, .security-analysis select, .security-analysis summary, .security-analysis [data-detail] { cursor: pointer; }
+.security-analysis :focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.security-analysis .period { display: flex; border: 1px solid #aabbcf; background: white; border-radius: 7px; overflow: hidden; }
+.security-analysis .period a { color: var(--ink); padding: 8px 15px; text-decoration: none; white-space: nowrap; font-weight: 550; }
+.security-analysis .period [aria-current] { background: var(--navy); color: white; }
+.security-analysis .period a:focus-visible { outline-offset: -3px; }
+.security-analysis .range { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-bottom: 17px; }
+.security-analysis .cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 0; }
+.security-analysis .metric, .security-analysis .panel { border: 1px solid var(--line); border-radius: 10px; background: white; }
+.security-analysis .metric { padding: 13px 13px 11px; border-top: 3px solid var(--accent); }
+.security-analysis .metric-head { display: flex; gap: 8px; align-items: baseline; }
+.security-analysis .metric-head i, .security-analysis .metric strong { color: var(--accent); }
+.security-analysis .metric h6 { margin: 0; }
+.security-analysis .metric strong { display: block; font-size: 32px; font-weight: 700; line-height: 1.2; margin-top: 5px; }
+.security-analysis .metric small, .security-analysis td small { display: block; font-size: 12px; }
+.security-analysis .navy { --accent: #264a79; }
+.security-analysis .red { --accent: var(--high); }
+.security-analysis .orange { --accent: #ad550b; }
+.security-analysis .green { --accent: #207367; }
+.security-analysis .blue { --accent: #295dab; }
+.security-analysis .slate { --accent: #54617b; }
+.security-analysis .feedback-note { font-size: 12px; margin: 6px 0 13px; }
+.security-analysis .summary { display: flex; align-items: center; padding: 13px 17px; gap: 15px; border: 1px solid #aac9ee; background: #edf3fb; border-radius: 9px; }
+.security-analysis .summary > i { font-size: 22px; color: #2464bc; }
+.security-analysis .summary div { border-left: 1px solid #a0bfe7; padding-left: 14px; }
+.security-analysis .summary p { margin-top: 3px; }
+.security-analysis .grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; margin-top: 15px; align-items: stretch; }
+.security-analysis .panel { padding: 16px; min-width: 0; }
+.security-analysis .panel h5 i { margin-right: 5px; color: var(--navy); font-size: .88em; }
+.security-analysis .table-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 7px; margin-top: 15px; }
+.security-analysis table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.security-analysis th, .security-analysis td { padding: 9px 7px; border-bottom: 1px solid #dde5ef; text-align: left; }
+.security-analysis th { background: #edf2f8; font-weight: 650; }
+.security-analysis th button, .security-analysis .person-link { padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; }
+.security-analysis th i { font-size: 9px; color: #657993; }
+.security-analysis th[aria-sort] i { color: #1359ad; }
+.security-analysis tr:last-child td { border-bottom: 0; }
+.security-analysis .badge { display: inline-block; border-radius: 4px; color: #4a5c73; background: #ebeff4; padding: 1px 5px; font-size: 11px; }
+.security-analysis select, .security-analysis dialog button { background: white; padding: 5px 8px; border: 1px solid #bacadd; border-radius: 5px; font-size: 13px; max-width: 100%; }
+.security-analysis .panel form { max-width: 100%; }
+.security-analysis .peak-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 13px 0 10px; }
+.security-analysis .peak-cards div { border: 1px solid var(--line); background: #f5f8fc; border-radius: 7px; padding: 7px 11px; }
+.security-analysis .peak-cards b, .security-analysis .peak-cards small { display: block; }
+.security-analysis .peak-cards b { font-size: 17px; }
+.security-analysis .chart-title, .security-analysis .legend, .security-analysis .axis { font-size: 11px; color: var(--muted); }
+.security-analysis .plot { height: 84px; display: flex; border-bottom: 1px solid #8da2be; background: repeating-linear-gradient(to top,#dfe6ee 0 1px,transparent 1px 25%); gap: 3px; }
+.security-analysis .slot { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; position: relative; }
+.security-analysis .slot:hover::after, .security-analysis .slot:focus::after { content: attr(data-tip); position: absolute; z-index: 1; bottom: 45%; right: 0; width: max-content; color: white; background: var(--navy); border-radius: 5px; padding: 4px 8px; font-size: 12px; }
+.security-analysis .slot:nth-child(-n+6)::after { right: auto; left: 0; }
+.security-analysis .high { --series: var(--high); }
+.security-analysis .medium { --series: var(--medium); }
+.security-analysis .low { --series: var(--other); }
+.security-analysis .other { --series: #7c8796; }
+.security-analysis .bar, .security-analysis .legend span::before { background: var(--series); }
+.security-analysis .axis, .security-analysis .legend { display: flex; }
+.security-analysis .axis { justify-content: space-between; margin-top: 2px; }
+.security-analysis .legend { gap: 12px; margin: 5px 0; }
+.security-analysis .legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; }
+.security-analysis .insight, .security-analysis .muted, .security-analysis .uncertain p { font-size: 13px; }
+.security-analysis .hour-details, .security-analysis .uncertain { margin-top: 8px; font-size: 13px; }
+.security-analysis .hour-details .table-scroll { max-height: 210px; }
+.security-analysis .empty { padding: 17px 12px; margin: 14px 0 8px; border-radius: 6px; background: #f4f7fa; font-size: 14px; color: var(--muted); }
+.security-analysis .behaviors { list-style: none; margin: 17px 0 12px; padding: 0; }
+.security-analysis .behaviors li { display: grid; grid-template-columns: minmax(120px,1fr) 1fr 2em; align-items: center; gap: 10px; margin: 11px 0; font-size: 14px; }
+.security-analysis .track { height: 13px; background: #edf3fb; border-radius: 2px; }
+.security-analysis .track i { display: block; height: 100%; background: var(--blue); border-radius: inherit; }
+.security-analysis .person-link { color: #2058a3; text-decoration: underline; }
+.security-analysis dialog { width: min(550px,94vw); max-height: 82vh; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+.security-analysis dialog::backdrop { background: #142c4cb3; }
+.security-analysis dialog form { float: right; }
+.security-analysis dialog h6 { margin-top: 15px; }
+.security-analysis .history, .security-analysis .history ul { padding-left: 18px; }
+.security-analysis .history li { margin: 8px 0; }
+.security-analysis .event { margin: 5px 0; font-size: 13px; }
+.security-analysis #loading { position: fixed; z-index: 4; right: 20px; bottom: 15px; background: var(--navy); color: white; padding: 7px 14px; border-radius: 6px; }
+
+@container (max-width: 850px) {
+  .security-analysis .grid { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 535px) {
+  .security-analysis .cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .security-analysis .metric { padding: 10px; }
+  .security-analysis .metric strong { font-size: 26px; }
+  .security-analysis .metric h6 { font-size: 14px; }
+  .security-analysis .period { width: 100%; }
+  .security-analysis .period a { flex: 1; padding: 7px 4px; text-align: center; font-size: 14px; }
+  .security-analysis .panel { padding: 12px; }
+  .security-analysis .behaviors li { grid-template-columns: minmax(90px,1.4fr) 1fr 2em; }
+}
+@media (max-width: 767px) {
+  .security-analysis.dashboard-wraper { margin-top: 16px; padding: 16px; }
+}

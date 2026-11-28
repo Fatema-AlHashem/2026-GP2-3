@@ -1,0 +1,94 @@
+{% extends "layouts/user_layout.html" %}
+{% from "layouts/timestamp.html" import timestamp, separator %}
+
+{% block content %}
+<link rel="stylesheet" href="/assets/css/security_analysis.css">
+<script defer src="/assets/js/security_analysis.js"></script>
+
+{% macro icon(name) %}<i aria-hidden="true" class="fa-solid fa-{{ name }}"></i>{% endmacro %}
+{% macro hour_label(hour) %}{{ '%02d:00'|format(hour)|display_timestamp }}{% endmacro %}
+{% macro sortable(label, kind='number', direction=none) %}
+<th scope="col"{% if direction %} aria-sort="{{ direction }}"{% endif %}><button type="button" data-sort="{{ kind }}">{{ label }} {{ icon('sort') }}</button></th>
+{% endmacro %}
+{% macro evidence(visit) %}
+  <li><strong>{{ timestamp(visit.time, seconds=true) }}</strong>{{ separator() }}<wbr>{{ visit.camera }}{% if visit.level is not none %}{{ separator() }}<wbr>Level {{ visit.level }}{% endif %}
+  {% if visit.behavior %}<div>{{ visit.behavior }}</div>{% endif %}
+  {% if visit.snapshot_path %}<a href="{{ url_for('get_snapshot', filename=visit.snapshot_path) }}" target="_blank" rel="noopener">Appearance snapshot</a>{% endif %}
+  {% if visit.clip_path %}<a href="{{ url_for('get_clip', filename=visit.clip_path) }}" target="_blank" rel="noopener">Appearance clip</a>{% endif %}
+  {% for alert in visit.alerts %}
+    <div class="event"><b>Alert #{{ alert.alert_id }}</b> · {{ alert.reason or 'Reason unavailable' }}
+    <div>{% if alert.snapshot %}<a href="{{ url_for('alert_snapshot', alert_id=alert.alert_id) }}" target="_blank" rel="noopener">View snapshot</a>{% else %}Snapshot unavailable{% endif %}
+    · {% if alert.clip %}<a href="{{ url_for('alert_clip', alert_id=alert.alert_id) }}" target="_blank" rel="noopener">View clip</a>{% else %}Clip unavailable{% endif %}</div></div>
+  {% else %}<div class="muted">No associated alert recorded.{% if not visit.snapshot_path and not visit.clip_path %} Evidence unavailable.{% endif %}</div>{% endfor %}</li>
+{% endmacro %}
+<main class="dashboard-wraper security-analysis" aria-labelledby="analysis-title">
+  <div class="analysis-heading">
+  <h4 id="analysis-title">Aggregate Security Analysis</h4>
+  <nav class="period" aria-label="Analysis period">
+    {% for value, label in [(1,'Today'),(7,'Last 7 Days'),(30,'Last 30 Days')] %}
+      <a href="{{ url_for('security_analysis.dashboard', days=value, camera=r.camera if r else 'all') }}" {% if days==value %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}</nav></div>
+  <p id="loading" role="status" hidden>Loading analysis…</p>
+  {% if not r %}
+    <section class="panel"><h5>Analysis unavailable</h5><p>The security records could not be read. <a href="">Try again</a></p></section>
+  {% else %}
+  <p class="range">{{ icon('calendar-days') }} <span>{{ timestamp(r.start) }}{% if r.start!=r.end %} – {{ timestamp(r.end) }}{% endif %}{{ separator() }}<wbr>Saudi Arabia time (UTC+3)</span></p>
+  <section class="cards" aria-label="Security overview">
+    {% for label, value, tone, symbol in [
+      ('Total Alerts',r.counts.total,'navy','bell'),('High-Risk Alerts',r.counts.high,'red','triangle-exclamation'),
+      ('Medium-Risk Alerts',r.counts.medium,'orange','triangle-exclamation'),
+      ('Confirmed Alerts',r.feedback.confirmed if r.feedback is not none else none,'green','circle-check'),
+      ('Behavioral False Positives',r.feedback.behavioral_false_positive if r.feedback is not none else none,'blue','shield'),
+      ('Uncertain Feedback',r.feedback.uncertain if r.feedback is not none else none,'slate','circle-question')] %}
+    <article class="metric {{ tone }}"><div class="metric-head">{{ icon(symbol) }} <h6>{{ label }}</h6></div>
+      <strong>{{ value if value is not none else 'N/A' }}</strong>
+      {% if loop.index==5 and value is not none and r.counts.total %}<small>{{ (100*value/r.counts.total)|round(1) }}% of total alerts</small>{% endif %}
+    </article>{% endfor %}
+  </section>
+  <p class="feedback-note">{% if r.feedback is none %}Operator feedback classifications are not yet available.{% else %}Unreviewed alerts <b>{{ r.feedback.unreviewed }}</b>.{% if r.feedback.unknown %} Unclassified feedback <b>{{ r.feedback.unknown }}</b>.{% endif %}{% if r.feedback.detection_error %} Reported detection errors <b>{{ r.feedback.detection_error }}</b>.{% endif %}{% endif %}
+    {% if r.legacy %} Legacy false-positive flags without a classification <b>{{ r.legacy }}</b>.{% endif %}</p>
+  <section class="summary">{{ icon('circle-info') }}<div><h5>Security Summary</h5><p>{{ r.summary }}</p></div></section>
+  <div class="grid">
+    <section class="panel"><h5>{{ icon('video') }} Alerts by Camera</h5>
+    {% if r.cameras %}<div class="table-scroll"><table><thead><tr>
+      {{ sortable('Camera','text') }}{{ sortable('Total','number','descending') }}{{ sortable('High') }}{{ sortable('Medium') }}{{ sortable('Behavioral FP') }}
+    </tr></thead><tbody>{% for c in r.cameras %}<tr><td data-value="{{ c.name }}"><b>{{ c.name }}</b>
+      {% if c.archived %}<span class="badge">Archived</span>{% elif c.unregistered %}<span class="badge">Unregistered</span>{% endif %}
+      <small>{% if c.key!='unknown' %}#{{ c.key }}{% endif %}{% if c.history %} · Previously {{ c.history|join(', ') }}{% endif %}</small></td>
+      <td>{{ c.total }}</td><td>{{ c.high }}</td><td>{{ c.medium }}</td><td>{{ c.false_positives if c.false_positives is not none else 'N/A' }}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">No alerts for the selected period.</p>{% endif %}</section>
+    <section class="panel" id="peak"><div class="panel-head"><h5>{{ icon('chart-column') }} Peak Security Periods</h5>
+    <form action="#peak" method="get"><input type="hidden" name="days" value="{{ days }}">
+    <select name="camera" aria-label="Peak activity camera"><option value="all">All Cameras</option>
+      {% for key,label in r.options %}<option value="{{ key }}" {% if key==r.camera %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <noscript><button>Apply</button></noscript></form></div>
+    {% set p=r.peak %}{% if p %}
+    <div class="peak-cards"><div><small>Busiest day</small><b>{{ p.weekday }}</b><small>{{ timestamp(p.day) }}{{ separator() }}<wbr>{{ p.day_total }} alerts</small></div>
+      <div><small>Peak hour</small><b>{{ p.hour }}</b><small>{{ timestamp(p.date) }}</small></div></div>
+    <div class="chart-title">Alerts by hour of day</div>
+    <div class="plot" aria-label="Hourly alert distribution in Saudi Arabia time">
+    {% for hour in p.hourly %}{% set label = hour_label(loop.index0) %}<div class="slot" tabindex="0" aria-label="{{ label }} · {{ hour.high }} high, {{ hour.medium }} medium, {{ hour.low }} level 1, {{ hour.other }} other" data-tip="{{ label }} · {{ hour.total }} alerts">
+      {% for key in ['other','low','medium','high'] %}<i class="bar {{ key }}" style="height:{{ 100*hour[key]/p.maximum }}%"></i>{% endfor %}
+    </div>{% endfor %}</div><div class="axis">{% for hour in (0, 6, 12, 18, 23) %}<span>{{ hour_label(hour) }}</span>{% endfor %}</div>
+    <div class="legend"><span class="high">High</span><span class="medium">Medium</span><span class="low">Level 1</span>{% if p.has_other %}<span class="other">Other levels</span>{% endif %}</div>
+    <p class="insight">{{ p.insight }} Of {{ p.total }} alerts in the peak hour, {{ p.high }} were high-risk ({{ p.high_pct }}%) and {{ p.medium }} were medium-risk ({{ p.medium_pct }}%). <b>{{ p.cameras }}</b> recorded the most alerts that hour.</p>
+    <details class="hour-details"><summary>Hourly counts</summary><div class="table-scroll"><table><thead><tr><th>Hour</th><th>High</th><th>Medium</th><th>Level 1</th>{% if p.has_other %}<th>Other</th>{% endif %}<th>Total</th></tr></thead><tbody>{% for h in p.hourly %}<tr><td>{{ hour_label(loop.index0) }}</td><td>{{ h.high }}</td><td>{{ h.medium }}</td><td>{{ h.low }}</td>{% if p.has_other %}<td>{{ h.other }}</td>{% endif %}<td>{{ h.total }}</td></tr>{% endfor %}</tbody></table></div></details>
+    {% else %}<p class="empty">Insufficient data to identify peak periods for this selection.</p>{% endif %}
+    </section>
+    <section class="panel"><h5>{{ icon('users') }} Most Frequent Individuals</h5>
+    {% if r.people %}<div class="table-scroll"><table><thead><tr>{{ sortable('Person ID','text') }}{{ sortable('Appearances','number','descending') }}{{ sortable('Cameras') }}{{ sortable('Highest level') }}{{ sortable('Last observed','text') }}</tr></thead>
+    <tbody>{% for p in r.people %}<tr data-detail="person-{{ loop.index }}"><td><button class="person-link" data-open="person-{{ loop.index }}">{{ p.person_id }}</button><small>{{ p.scope }}</small></td><td>{{ p.visits|length }}</td><td>{{ p.cameras|length }}</td><td>{{ p.level if p.level is not none else 'N/A' }}</td><td data-value="{{ p.last_seen }}">{{ timestamp(p.last_seen) }}</td></tr>{% endfor %}</tbody></table></div>
+    {% for p in r.people %}<dialog id="person-{{ loop.index }}" aria-labelledby="title-{{ loop.index }}"><form method="dialog"><button aria-label="Close details">×</button></form>
+    <h5 id="title-{{ loop.index }}">Person {{ p.person_id }}</h5><p>{{ p.scope }} · {{ p.visits|length }} verified appearances</p>
+    <h6>Appearance history</h6><ul class="history">{% for visit in p.visits %}{{ evidence(visit) }}{% endfor %}</ul></dialog>{% endfor %}
+    {% elif r.tracking %}<p class="empty">No recurring individuals recorded.</p>{% else %}<p class="empty">Individual tracking history is not yet available.</p>{% endif %}
+    {% if r.uncertain %}<details class="uncertain"><summary>Uncertain Identity Observations ({{ r.uncertain|length }})</summary>
+      <p>Each entry is a separate observation with an unresolved identity.</p><ul class="history">{% for visit in r.uncertain %}<li><b>Uncertain Identity</b><ul>{{ evidence(visit) }}</ul></li>{% endfor %}</ul></details>{% endif %}</section>
+    <section class="panel"><div class="panel-head"><h5>{{ icon('flag') }} Most Frequent Suspicious Behaviors</h5>
+    {% if r.behaviors %}<select id="behavior-order" aria-label="Behavior frequency order"><option value="desc">Most first</option><option value="asc">Least first</option></select>{% endif %}</div>
+    {% if r.behaviors %}<ul class="behaviors">{% for name,count in r.behaviors %}<li data-count="{{ count }}"><span>{{ name }}</span><div class="track"><i style="width:{{ 100*count/(r.behaviors[0][1] or 1) }}%"></i></div><b>{{ count }}</b></li>{% endfor %}</ul>
+    {% else %}<p class="empty">No suspicious behavior data available.</p>{% endif %}
+    <p class="muted">Counts use recorded events.{% if not r.tracking %} Verified return events are unavailable.{% endif %}</p></section>
+  </div>{% endif %}
+</main>
+{% endblock %}

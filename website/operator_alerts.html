@@ -1,8 +1,12 @@
 {% extends "layouts/user_layout.html" %}
+{% from "layouts/timestamp.html" import timestamp %}
 
 {% block content %}
 
-
+<!-- Behavioral Assessment (advisory) and operator feedback: behaviour_learning/README.md -->
+<link rel="stylesheet" href="/assets/css/behavior_assessment.css">
+<link rel="stylesheet" href="/assets/css/operator_alerts.css">
+<script defer src="/assets/js/behavior_assessment.js"></script>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
 
@@ -10,25 +14,23 @@
         Alerts
     </h4>
 
-    <button class="clear-btn" onclick="clearAlerts()">
+    {% if is_operator %}<button class="clear-btn" onclick="clearAlerts()">
         Clear All
-    </button>
+    </button>{% endif %}
 
 </div>
 
-{% if alerts|length == 0 %}
+<div id="baStatus" class="ba-status" hidden></div>
 
-<div class="no-alerts">
+<div class="no-alerts" id="noAlerts"{% if alerts %} hidden{% endif %}>
     No alerts yet
 </div>
-
-{% endif %}
 
 <div class="alerts-container">
 
     {% for a in alerts %}
 
-    <div class="alert-card">
+    <div class="alert-card" data-alert-id="{{ a[0] }}">
 
         {% if a[2] == 'Low' %}
 
@@ -39,54 +41,58 @@
         {% elif a[2] == 'Medium' %}
 
         <div class="alert-badge medium-badge">
-            MEDIUM
+            {{ 'LEVEL 2 — NOTIFY' if 'Level 2 Notify:' in (a[7] or '') else 'MEDIUM' }}
         </div>
 
         {% else %}
 
         <div class="alert-badge high-badge">
-            HIGH
+            {{ 'LEVEL 3 — ALARM' if 'Level 3 Alarm:' in (a[7] or '') else 'HIGH' }}
         </div>
 
         {% endif %}
 
         <img
             class="alert-img"
-            src="/snapshot/{{ a[5].split('/')[-1] }}">
+            src="{{ url_for('alert_snapshot', alert_id=a[0]) }}"
+            alt="Alert snapshot">
 
         <div class="alert-content">
 
+            {% set reason = a[7] or '' %}
+            {% set identity, separator, detail = reason.partition(' - Level 2 Notify:') %}
+            {% if not separator %}
+                {% set identity, separator, detail = reason.partition(' - Level 3 Alarm:') %}
+            {% endif %}
+            {% if separator %}
+            <div class="alert-identity">{{ identity }}</div>
+            {% endif %}
             <div class="alert-reason">
-                {{ a[7] }}
+                {{ separator[3:] ~ detail if separator else reason }}
             </div>
 
             <div class="alert-time">
-               {{ a[10] }} - {{ a[9] }}
+                {{ timestamp(a[9], camera=a[10]) }}
             </div>
 
-            <div class="alert-actions">
+            {% if is_operator and a[1] in (2, 3) %}
+            <!-- Filled by behavior_assessment.js: Behavioral Assessment + operator feedback for this alert -->
+            <div data-ba-alert="{{ a[0] }}" data-ba-level="{{ a[1] }}"></div>
+            {% endif %}
 
-                <button
-                    class="fp-btn"
-                    onclick="falsePositive('{{ a[0] }}', '{{ a[2] }}')">
+            {% if is_operator %}<button
+                class="fp-btn{% if a[1] in (2, 3) %} ba-legacy{% endif %}"
+                onclick="falsePositive('{{ a[0] }}', '{{ a[2] }}')">
+                Make as false positive
+            </button>{% endif %}
 
-                    Make as false positive
-
-                </button>
-
-             
-
-                <a
-                    class="video-btn"
-                  href="/clips/{{ a[6].split('/')[-1] }}"
-                    target="_blank">
-
-                    🎥
-
-                </a>
-
-            
-            </div>
+            <a
+                class="video-btn"
+                href="{{ url_for('alert_clip', alert_id=a[0]) }}"
+                target="_blank" rel="noopener" title="View Clip">
+                <i class="fa fa-video" aria-hidden="true"></i>
+                <span>View clip</span>
+            </a>
 
         </div>
 
@@ -98,31 +104,70 @@
 
 <script>
 
-function clearAlerts() {
+{% if is_operator %}
+const dismissalKey = "eyecept.alerts.dismissed.{{ operator_id }}";
+const alertsContainer = document.querySelector(".alerts-container");
 
-    showConfirmModal(
-        "Are you sure you want to clear all alerts?",
-        function () {
-
-            fetch("/clear_alerts", {
-                method: "POST"
-            })
-
-            .then(() => location.reload());
-
-        }
-    );
-
+function readDismissedAlerts() {
+    const ids = JSON.parse(localStorage.getItem(dismissalKey));
+    return new Set(Array.isArray(ids) ? ids : []);
 }
+
+function applyAlertDismissals(dismissed) {
+    for (const card of alertsContainer.querySelectorAll("[data-alert-id]")) {
+        if (dismissed.has(card.dataset.alertId)) card.remove();
+    }
+    document.getElementById("noAlerts").hidden = alertsContainer.childElementCount > 0;
+}
+
+function syncAlertDismissals() {
+    try {
+        applyAlertDismissals(readDismissedAlerts());
+    } catch {
+        // Keep alerts visible if browser storage is unavailable.
+    }
+}
+
+function clearAlerts() {
+    showConfirmModal("Are you sure you want to clear all alerts?", async function () {
+        const ids = Array.from(alertsContainer.querySelectorAll("[data-alert-id]"),
+            card => card.dataset.alertId);
+        function saveDismissals() {
+            const dismissed = readDismissedAlerts();
+            for (const id of ids) dismissed.add(id);
+            localStorage.setItem(dismissalKey, JSON.stringify([...dismissed]));
+            applyAlertDismissals(dismissed);
+        }
+        try {
+            if (navigator.locks) {
+                await navigator.locks.request(dismissalKey, saveDismissals);
+            } else {
+                saveDismissals();
+            }
+        } catch {
+            document.getElementById("confirmModalMessage").textContent =
+                "Could not save cleared alerts in this browser.";
+            return;
+        }
+        window.bootstrap.Modal.getInstance(document.getElementById("confirmModal")).hide();
+    });
+}
+
+syncAlertDismissals();
+window.addEventListener("pageshow", syncAlertDismissals);
+window.addEventListener("storage", function (event) {
+    if (event.key === dismissalKey) syncAlertDismissals();
+});
+{% endif %}
 
 function falsePositive(alert_id, threat_level) {
 
     let message = "";
 
     if (threat_level === "High") {
-        message = "Mark as false positive, send SMS to security officer, and delete alert?";
+        message = "Mark this alarm as a false positive?";
     } else {
-        message = "Mark as false positive and delete alert?";
+        message = "Mark this alert as a false positive?";
     }
 
     showConfirmModal(

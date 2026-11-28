@@ -64,11 +64,11 @@
                             </td>
 
                             <td>
-                                <h6>{{ c[2] }}</h6>
+                                <h6>{{ camera_display(c[2]) }}</h6>
                             </td>
 
                             <td>
-                                <h6>{{ c[3]|upper }}</h6>
+                                <h6>{{ c[3]|upper if c[3] in ('ip', 'usb') else 'Invalid' }}</h6>
                             </td>
 
                             <td>
@@ -116,9 +116,8 @@
                                         data-bs-placement="bottom"
                                         data-bs-title="Delete this camera from the system"
                                         aria-label="Delete camera"
-                                        onclick="showConfirmModal('Are you sure you want to delete camera: {{ c[1] }}?', function() {
-                                            window.location.href = '/camera_delete/{{ c[0] }}';
-                                        }); return false;">
+                                        data-confirm-post="/camera_delete/{{ c[0] }}"
+                                        data-confirm-message="Are you sure you want to delete camera {{ c[1] }}?">
 
                                             <i class="fas fa-trash"></i>
 
@@ -148,61 +147,30 @@
 
 <script>
 
-function checkCameraStatus(badge) {
-
-    const cameraId = badge.dataset.cameraId;
-
-    const controller = new AbortController();
-
-    setTimeout(() => controller.abort(), 6000);
-
-    fetch("/camera_status/" + cameraId, {
-        signal: controller.signal
-    })
-
-    .then(response => response.json())
-
-    .then(data => {
-
-        if (data.status === "disabled") {
-
-            badge.innerText = "Disabled";
-            badge.className =
-                "badge bg-secondary camera-status";
-
-        }
-        else if (data.status === "ok") {
-
-            badge.innerText = "Online";
-            badge.className =
-                "badge bg-success camera-status";
-
-        }
-        else {
-
-            badge.innerText = "Offline";
-            badge.className =
-                "badge bg-danger camera-status";
-        }
-
-    })
-
-    .catch(() => {
-        badge.innerText = "Offline";
-        badge.className = "badge bg-danger camera-status";
-    });
+async function checkCameraStatus(badge) {
+    if (badge.dataset.checking) return;
+    badge.dataset.checking = "1";
+    try {
+        const response = await fetch("/camera_status/" + badge.dataset.cameraId, {cache: "no-store"});
+        if (!response.ok) throw new Error();
+        const {status} = await response.json();
+        badge.textContent = {ok:"Online", fail:"Offline", disabled:"Disabled",
+            invalid:"Invalid source", checking:"Checking..."}[status] || "Status unavailable";
+        const color = {ok:"success", fail:"danger", invalid:"danger"}[status] || "secondary";
+        badge.className = "badge bg-" + color + " camera-status";
+    } catch {
+        badge.textContent = "Status unavailable";
+        badge.className = "badge bg-secondary camera-status";
+    } finally {
+        delete badge.dataset.checking;
+    }
 }
 
 function checkAllCameras() {
-
-    document.querySelectorAll(".camera-status").forEach(badge => {
-        checkCameraStatus(badge);
-    });
-
+    document.querySelectorAll(".camera-status").forEach(checkCameraStatus);
 }
 
 checkAllCameras();
-
 setInterval(checkAllCameras, 5000);
 
 </script>

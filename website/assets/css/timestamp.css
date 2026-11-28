@@ -1,0 +1,7 @@
+.timestamp-separator {
+    margin-inline: 10px;
+}
+
+.timestamp-part {
+    white-space: nowrap;
+}

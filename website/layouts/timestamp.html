@@ -1,0 +1,13 @@
+{% macro separator() -%}
+<span class="timestamp-separator">·</span>
+{%- endmacro %}
+
+{% macro timestamp(value, camera=none, seconds=false) -%}
+    {%- if camera -%}
+        {{ 'Camera USB' if camera|lower == 'camera usb' else camera }}
+    {%- endif -%}
+    {%- for part in value|timestamp_parts(seconds=seconds) -%}
+        {%- if camera or not loop.first %}{{ separator() }}<wbr>{% endif -%}
+        <span class="timestamp-part">{{ part }}</span>
+    {%- endfor -%}
+{%- endmacro %}

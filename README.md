@@ -1,28 +1,171 @@
-# 2025-GP1-3
+# Eyecept
 
+**Eyecept** is a web-based, AI-assisted video-surveillance system (graduation project). It analyses live cameras or uploaded MP4 videos, tracks and re-identifies each person, estimates head direction and hand activity, and raises graded alerts that security staff review in a browser.
 
-# Eyecept Security System
+| | |
+|---|---|
+| **GitHub repository** | <https://github.com/lanaabdullah1/2025-GP1-3> |
+| **Hosted website** | <https://eyecept-gpu.tail042796.ts.net> |
+| **Examiner credentials** | In the separate private submission file given to the university (not on GitHub) |
 
-## Introduction
-Eyecept is a real-time intelligent security monitoring system designed to support surveillance and alert handling in sensitive environments. The system provides authentication, password recovery, user management, operator monitoring, and alert handling through a web-based interface.
+There are **two ways to evaluate Eyecept**. Examiners only need the first.
 
-## Project Goal
-The goal of Eyecept is to build an organized security platform that manages users, monitors activity, handles alerts, and integrates camera-based functionality.
+1. **Hosted website** (Section 2): nothing to install. Runs on an NVIDIA GPU server.
+2. **Local installation** (Section 5): runs on your own Windows computer (slower, CPU).
 
-## Technologies Used
-- Python
-- OpenCV
-- Flask
-- HTML
-- CSS
-- JavaScript
-- SQLite
-- JSON
+---
 
+## 1. Features and roles
 
-## Run Files
-- run_project.bat — runs the project
-- open_database.bat — opens the database
+- Person detection (YOLOv8n) with BoT-SORT tracking and Managed Re-ID (OSNet), so one person keeps one identity across occlusion and re-entry.
+- Head orientation (DirectMHP-S) and hand detection (YOLOv9 WholeBody ONNX) with hand-to-person association.
+- Behaviour layer: occurrences, departures, graded threat levels (persistent Watch border), alerts with evidence and video clips, Security Analysis page.
+- **Final Monitoring page:** one card per camera, each with its own live stream and its own MP4 analysis, so live cameras and uploaded videos are processed independently; compact identity strip under each video.
+- **MP4 analysis:** upload a file, the region of interest (ROI) is applied automatically, progress is shown, the annotated MP4 can be saved and downloaded.
+- **Camera sources:** IP cameras (host names, credentials and stream paths are detected when you register the camera), USB cameras and **browser USB webcams** (the browser of the person using the site streams its webcam to the server).
+- Password reset and alert e-mails over SMTP (Brevo on the hosted site); optional SMS.
 
-## Additional Security Instructions
-The .env file contains sensitive system information, such as the administrator email and the password used for system configuration. For security reasons, this file is normally excluded from uploads and shared repositories using the .gitignore file, in order to prevent accidental exposure of sensitive credentials within the project source code. However, in this case, the .env file was included temporarily for demonstration and evaluation purposes only, so the system can be properly configured, executed, and tested during the review process.
+| Role | Can do |
+|---|---|
+| **Admin** | Creates and manages Security Operator / Security Field users; manages cameras |
+| **Security Operator** | Monitoring page (start/pause cameras, MP4 upload), alerts and analysis |
+| **Security Field** | Field alerts page |
+
+---
+
+## 2. Hosted website (examiner testing)
+
+**URL: <https://eyecept-gpu.tail042796.ts.net>**
+
+- The server **must remain active for the whole examiner testing period**: `<TESTING_PERIOD_FROM> – <TESTING_PERIOD_TO>`. If the site does not load, contact `<TEAM_CONTACT>`.
+- Use **Chrome or Edge**. Sign in with the credentials from the private submission file: pick a role on the first page, then enter e-mail and password.
+- Do not install anything and do not use the local steps in Section 5 for the hosted site.
+
+### 2.1 Test an uploaded MP4 (easiest, no hardware)
+1. Sign in as **Security Operator** → **Monitoring**.
+2. On a camera card press **MP4** and choose a short `.mp4` showing people (`samples/` in the repository, or the link in the private file).
+3. Wait for processing; the tracked people, identities, head/hand overlays and alerts appear. Open **Alerts** to review the results.
+
+### 2.2 Test a USB / laptop webcam (from the examiner's own computer)
+1. Sign in as Operator/Admin → **Cameras → Add camera**, **Camera Type: USB Camera**.
+2. Allow camera access when Chrome asks; choose the listed webcam, name it and save.
+3. Go to **Monitoring** and press **Start** on it. Keep that tab open and in the foreground while testing.
+
+### 2.3 Test an IP camera
+1. **Cameras → Add camera**, **Camera Type: IP Camera**.
+2. Enter the stream address, e.g. `http://<camera-address>:8080/video` or `rtsp://user:pass@<camera-address>:554/stream`. A short `host:port` address is accepted and common stream paths are tried. Credentials are hidden after saving.
+3. **Monitoring → Start**.
+4. The camera must be reachable **from the hosted server** (a public address). A camera on a home network (192.168.x.x) is not reachable from the hosted site; use the local installation on the same network for that.
+
+---
+
+## 3. Test accounts
+
+Real credentials are not published here.
+
+| Role | E-mail | Password |
+|---|---|---|
+| Admin | `<ADMIN_EMAIL>` | see private file |
+| Security Operator | `<OPERATOR_EMAIL>` | see private file |
+| Security Field | `<FIELD_EMAIL>` | see private file |
+
+---
+
+## 4. Local installation requirements
+
+- Windows 10/11, **Python 3.12** (64-bit), about 5 GB free disk, 8 GB RAM (16 GB recommended). An NVIDIA GPU is optional.
+- Internet access for the first install (about 3 GB of Python packages). A modern browser.
+- **Git** to clone the repository.
+
+### Model files
+All model files are in the repository **except one**: the hand-detection model `yolov9_e_wholebody28_post_0100_1x3x480x640.onnx` (219 MB) is above GitHub's 100 MB file limit and is published as a **Release asset**.
+
+1. Download it from `<RELEASE_ASSET_URL>` (repository → *Releases* → latest).
+2. Save it as `hand_models/weights/yolov9_e_wholebody28_post_0100_1x3x480x640.onnx`.
+3. Run `python check_models.py`; it must end with *All model files present* (it also verifies the file's checksum).
+
+## 5. Run Eyecept locally (Windows)
+
+> This starts a **separate local copy** at `http://127.0.0.1:5000`. It has its own database and accounts, unrelated to the hosted site.
+
+```powershell
+git clone https://github.com/lanaabdullah1/2025-GP1-3 eyecept
+cd eyecept
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+# (download the hand model, see "Model files" above)
+python check_models.py
+```
+
+### Create the first Admin account (first run only)
+A fresh database has no accounts. On the first start Eyecept creates the Admin from two environment variables; without them it stops with *"Set EYECEPT_BOOTSTRAP_EMAIL…"*.
+
+- **E-mail format:** Eyecept only accepts addresses of the form `name.eyecept@gmail.com` (the part before `@` must end in `.eyecept`; domains gmail, outlook, hotmail or yahoo, `.com`/`.net`).
+- **Password:** 8+ characters with a lower-case letter, an upper-case letter, a digit and one of `!@#$%^&*`.
+
+```powershell
+$env:EYECEPT_BOOTSTRAP_EMAIL = "examiner.eyecept@gmail.com"
+$env:EYECEPT_BOOTSTRAP_PASSWORD = "ChooseA#Strong1Password"
+python main.py
+```
+
+Open <http://127.0.0.1:5000>, choose **Admin** and sign in. The variables are only needed for this first start (ignored once an Admin exists).
+
+### Start Eyecept afterwards
+Double-click **`run_project.bat`** (or run `python main.py`). The launcher is portable: it uses `.venv` in the project folder if present, otherwise the Python 3.12 launcher (`py -3.12`), otherwise `python`; then it starts the server and opens the browser.
+
+### Create the other users and a camera
+- As Admin: **Users → Add user** to create a *Security Operator* and a *Security Field* user (Field users also need a phone number). E-mails must follow the `name.eyecept@gmail.com` format.
+- **Cameras → Add camera** (IP Camera or USB Camera; for USB give the device index, `0` is the default webcam).
+- Sign in as the Operator → **Monitoring**, then test an MP4 / webcam / IP camera as in Sections 2.1–2.3. Locally, an IP camera on your own Wi-Fi works directly. A sample video is provided in `samples/` (see below).
+
+### Optional configuration
+Create a file named `.env` in the project folder (never commit it). All settings are optional.
+
+```
+EMAIL_USER=<SMTP login>              # password-reset and alert e-mails
+EMAIL_PASS=<SMTP password / app password>
+EMAIL_FROM=<sender address>          # optional, defaults to EMAIL_USER
+EMAIL_SMTP_HOST=smtp.gmail.com       # default; the hosted site uses a Brevo relay (smtp-relay.brevo.com)
+EMAIL_SMTP_PORT=587                  # default
+SMSGATE_URL=...  SMSGATE_USERNAME=...  SMSGATE_PASSWORD=...   # optional SMS
+EYECEPT_FIELD_INITIAL_PASSWORD=<initial password for Field users>
+```
+Without e-mail settings the system still works; only password-reset codes and e-mail alerts are unavailable.
+
+### Sample video
+`samples/<SAMPLE_FILE_NAME>.mp4` - `<SAMPLE_SOURCE_AND_LICENCE>`. Use it with the **MP4** button on the Monitoring page.
+
+---
+
+## 6. Linux GPU server (how the hosted site is deployed)
+
+Not needed for examination. The `deploy/` folder holds the provider-independent NVIDIA deployment scripts; see `deploy/README.md` (install with `deploy/ops/install.sh`, create the first Admin with `deploy/ops/bootstrap.py`). The `deploy/` folder holds the provider-independent scripts and pinned Linux dependencies; the application source is the repository root itself..
+
+## 7. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "Set EYECEPT_BOOTSTRAP_EMAIL…" on first start | Set the two bootstrap variables (Section 5) |
+| `ModuleNotFoundError` | Activate `.venv` and rerun `pip install -r requirements.txt` |
+| `check_models.py` reports MISSING | Download the hand model (Section 4); other files come with the repository |
+| "Email must contain .eyecept" | Use an address like `name.eyecept@gmail.com` |
+| Local analysis is slow | Normal on CPU; use a short video or the hosted site |
+| Webcam shows nothing | Allow camera permission; keep the tab open; use HTTPS (hosted) or `127.0.0.1` (local) |
+| IP camera does not start | Check the address, user, password and path in VLC/browser first |
+| Hosted site unreachable | Server may be stopped; contact `<TEAM_CONTACT>` |
+
+## 8. Project layout
+
+```
+main.py                  entry point (Flask, http://127.0.0.1:5000)
+website/                 routes and HTML templates     model/   database and queries
+camera.py, live_camera.py, browser_camera.py           analysis pipeline and camera sources
+head_models/ hand_models/ converted_models/            AI models and weights (check_models.py verifies them)
+samples/                 sample MP4 for testing
+behaviour_learning/      behaviour and alert logic     deploy/   Linux GPU deployment scripts
+DOC/, AUTHORS            project reports and team (from the earlier sprints)
+```
+
+Team: `<TEAM_MEMBERS>` · `<UNIVERSITY / DEPARTMENT / YEAR>`. Third-party models (Ultralytics YOLO, OSNet/torchreid, DirectMHP, PINTO WholeBody, MediaPipe) keep their own licences.

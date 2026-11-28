@@ -1,0 +1,38 @@
+{% from 'occurrence_departure.html' import departure_controls %}
+<section class="mb-3" id="paired-replay">
+  <label class="form-check-label"><input id="pair-enable" type="checkbox" class="form-check-input">
+    Multi-Camera / Side-by-Side Replay</label>
+  <div id="pair-panel" class="border rounded p-3 mt-2" hidden>
+    <form id="pair-form">
+      <div class="row g-3">
+        {% for key, name in [('a', 'Camera A'), ('b', 'Camera B')] %}
+        <fieldset class="col-md-6">
+          <legend class="h6">{{ name }}</legend>
+          <label for="pair-{{ key }}-name">Camera name</label>
+          <input class="form-control form-control-sm mb-2" name="{{ key }}_name" id="pair-{{ key }}-name" value="{{ name }}" maxlength="32">
+          <label for="pair-{{ key }}">MP4 file</label>
+          <input class="form-control form-control-sm" type="file" accept=".mp4,video/mp4" name="{{ key }}" id="pair-{{ key }}" required>
+          <video id="pair-{{ key }}-source" muted playsinline hidden></video>
+          <canvas id="pair-{{ key }}-roi" width="480" height="270" aria-label="{{ name }} ROI editor"
+            style="display:block;max-width:100%;width:auto;height:auto;touch-action:none;cursor:crosshair;background:#20262b" hidden></canvas>
+          <input type="hidden" name="{{ key }}_roi" value="null">
+          <button type="button" class="btn btn-sm btn-link px-0" data-clear="{{ key }}">Clear ROI</button>
+        </fieldset>
+        {% endfor %}
+      </div>
+      <p class="small text-muted">Drag a rectangle on each preview to protect an object. Both cameras use Managed ReID and share the playback clock.</p>
+      <fieldset class="row g-2 mb-3">
+        {{ departure_controls('pair') }}
+      </fieldset>
+      <button id="pair-start" class="btn btn-sm btn-primary" type="submit">Start</button>
+      <button id="pair-pause" class="btn btn-sm btn-outline-secondary" type="button" disabled>Pause</button>
+      <button id="pair-resume" class="btn btn-sm btn-outline-secondary" type="button" disabled>Resume</button>
+      <button id="pair-reset" class="btn btn-sm btn-outline-secondary" type="button" disabled>Reset</button>
+      <a id="pair-save" class="btn btn-sm btn-outline-primary" download hidden>Save combined MP4</a>
+    </form>
+    <p id="pair-status" class="small my-2" role="status"></p>
+    <img id="pair-preview" alt="Synchronized annotated camera feeds" style="max-width:100%" hidden>
+    <video id="pair-player" controls playsinline style="max-width:100%" hidden></video>
+  </div>
+</section>
+<script src="/paired_replay.js" defer></script>

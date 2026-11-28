@@ -27,6 +27,7 @@
                         <div class="login-form">
 
                            <form method="POST" action="/login?role={{ role }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                                 <div class="form-group">
                                     <label>Email</label>
@@ -48,7 +49,7 @@
 
        oninput="
             const pattern =
-            /^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
+/^(?!.*\.\.)[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*\.eyecept@(gmail|outlook|hotmail|yahoo)\.(com|net)$/i;
             if (this.value.trim() === '') {
                 this.setCustomValidity('Please fill out this field.');
             }
@@ -59,6 +60,7 @@
                 this.setCustomValidity('');
             }
        "/>
+
                                         <i class="ti-user"></i>
                                     </div>
                                 </div>
@@ -66,11 +68,18 @@
                                 <div class="form-group">
                                     <label>Password</label>
                                     <div class="input-with-icon">
-                                        <input value="{{ password or '' }}" type="password"
-                                               name="password"
-                                               class="form-control"
-                                               placeholder="Password"
-                                               required/>
+                                        <input value="{{ password or '' }}"
+                                            type="password"
+                                            name="password"
+                                            class="form-control"
+                                            placeholder="Password"
+                                            required
+                                            pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}"
+                                            title="Password must be at least 8 characters, include uppercase, lowercase, number, and special character"
+                                            onpaste="return false"
+                                            oncopy="return false"
+                                            oncut="return false"
+                                             >
                                         <i class="ti-unlock"></i>
                                     </div>
                                     

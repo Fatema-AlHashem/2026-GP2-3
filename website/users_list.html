@@ -68,9 +68,8 @@
                                         data-bs-placement="bottom"
                                         data-bs-title="Delete this user from the system"
                                         aria-label="Delete user"
-                                        onclick="showConfirmModal('Are you sure you want to delete user: {{ user[1] }}?', function() {
-                                            window.location.href = '/user_delete/{{ user[0] }}';
-                                        }); return false;">
+                                        data-confirm-post="/user_delete/{{ user[0] }}"
+                                        data-confirm-message="Are you sure you want to delete user {{ user[1] }}?">
                                             <i class="fas fa-trash"></i>
                                     </a>
 

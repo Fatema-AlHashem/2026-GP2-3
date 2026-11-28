@@ -24,7 +24,8 @@
                 <div class="resp_log_wrap">
                     <div class="resp_log_caption">
 
-                        <form method="POST" action="{{ url_for('verify_code', user_id=user_id) }}">
+                        <form method="POST" action="{{ url_for('verify_code') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div class="form-group">
                                 <label>Code <span class="text-danger">*</span></label>
                                 <input type="text" name="code" class="form-control" placeholder="Enter code" required>
