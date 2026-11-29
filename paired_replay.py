@@ -39,7 +39,15 @@ class _DecodedFrame:
 class TimelineCapture:
     """Decoded lookahead. Reading ahead never runs a detector or changes identity state."""
     def __init__(self, path, session):
-        self.container = av.open(str(path))
+        import media_crypto
+        # Encrypted uploads are decoded straight from a decrypting file object (no plaintext copy).
+        self._source = media_crypto.open_video_input(path)
+        try:
+            self.container = av.open(self._source)
+        except BaseException:
+            if not isinstance(self._source, str):
+                self._source.close()
+            raise
         try:
             self.stream = self.container.streams.video[0]
             self.decoder = iter(self.container.decode(self.stream))
@@ -57,6 +65,8 @@ class TimelineCapture:
                 raise ValueError('The MP4 has no decodable video frames')
         except BaseException:
             self.container.close()
+            if not isinstance(self._source, str):
+                self._source.close()
             raise
 
     def _decode(self):
@@ -105,6 +115,8 @@ class TimelineCapture:
         if self.open:
             self.open = False
             self.container.close()
+            if not isinstance(self._source, str):
+                self._source.close()
 
 
 def clock_label(seconds):
@@ -181,7 +193,12 @@ def render_pair(sources, folder, *, gate=lambda: None, preview=None, frame_repor
         width = max(480,min(1280,max(c.next_frame.pixels.shape[1] for c in captures)))
         height = max(270,min(720,max(c.next_frame.pixels.shape[0] for c in captures)))
         tile = (width + width%2, height + height%2)
-        output = stack.enter_context(av.open(str(partial),'w',options={'movflags':'+faststart'}))
+        # With media encryption on, the side-by-side MP4 is assembled in a ScratchFile (RAM on Linux) and stored
+        # encrypted when complete; otherwise it is written to the job folder as before.
+        import media_crypto
+        scratch = stack.enter_context(media_crypto.ScratchFile('combined.mp4')) if media_crypto.encrypting() else None
+        output = stack.enter_context(av.open(scratch.path if scratch else str(partial),'w',format='mp4',
+                                             options={'movflags':'+faststart'}))
         stream = output.add_stream('libx264',rate=EXPORT_FPS)
         stream.width,stream.height = tile[0]*2,tile[1]+38
         stream.pix_fmt = 'yuv420p'
@@ -228,5 +245,9 @@ def render_pair(sources, folder, *, gate=lambda: None, preview=None, frame_repor
             tick += 1
         for packet in stream.encode():
             output.mux(packet)
-    partial.replace(final)
+        if scratch is not None:
+            output.close()
+            media_crypto.seal_file(scratch.path, final)
+    if not final.exists():
+        partial.replace(final)
     return final

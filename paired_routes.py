@@ -19,6 +19,8 @@ from werkzeug.exceptions import ClientDisconnected, RequestEntityTooLarge
 
 from batch_processing import MAX_FILE, probe
 from media_upload import UploadTooLarge, copy_limited
+import media_crypto
+from website.protected_media import media_problem, send_media
 from flask import current_app
 from threat_levels import DepartureRule
 from website.session import is_login, is_operator
@@ -269,5 +271,9 @@ def combined(job_id):
     job = get_job(job_id)
     if job.status != 'completed':
         abort(409)
-    return send_file(job.root/'combined.mp4',mimetype='video/mp4',as_attachment=request.args.get('save')=='1',
-                     download_name='Eyecept-combined.mp4',conditional=True)
+    try:
+        return send_media(job.root/'combined.mp4', mimetype='video/mp4', as_attachment=request.args.get('save')=='1',
+                          download_name='Eyecept-combined.mp4', evidence=False)
+    except media_crypto.MediaCryptoError as exc:
+        status, message = media_problem(exc)
+        return jsonify(error=message), status

@@ -8,6 +8,8 @@ from flask import flash, current_app, g, session
 from model import account_security as auth
 from model.evidence import clip_details, find_evidence, recording_grants, recording_visible, register_recording, regular_under
 from alert_video import browser_clip, ClipError, ClipToolError
+import media_crypto
+from website.protected_media import media_problem, send_media
 from contextlib import closing
 from flask import make_response, send_file
 import os
@@ -805,7 +807,13 @@ def register_routes(app):
             return {'error': 'Invalid video name'}, 400
         if not os.path.isfile(path):
             return {'error': 'Video unavailable'}, 404
-        return send_file(path, as_attachment=request.args.get('inline') != '1', download_name=filename, mimetype='video/mp4', conditional=True)
+        try:
+            return send_media(path, as_attachment=request.args.get('inline') != '1', download_name=filename,
+                              mimetype='video/mp4', evidence=False)
+        except media_crypto.MediaCryptoError as exc:
+            status, message = media_problem(exc)
+            app.logger.warning('Recording %s not delivered: %s', filename, exc.__class__.__name__)
+            return {'error': message}, status
 
     @app.route('/hand_debug_metadata/<int:camera_id>/<filename>')
     def download_hand_debug_metadata(camera_id, filename):
@@ -991,6 +999,17 @@ def register_routes(app):
         body = render_template('alert_clip.html', problem=message) if delivery == 'page' else {'error': message}
         return private_evidence(app.make_response((body, status)))
 
+    def evidence_refused(exc, kind, record_id, delivery):
+        """Report a key, integrity or policy failure safely; integrity failures are written to the audit log."""
+        status, message = media_problem(exc)
+        app.logger.warning('Evidence %s of record %s not delivered: %s', kind, record_id, exc.__class__.__name__)
+        if isinstance(exc, (media_crypto.MediaIntegrityError, media_crypto.MediaFormatError)):
+            with closing(get_connection()) as conn, conn:
+                auth.event(conn, 'evidence_integrity_failure', get_user_id(), record_id)
+        if delivery:
+            return clip_problem(delivery, message, status)
+        return private_evidence(app.make_response(({'error': message}, status)))
+
     def serve_evidence(kind, *, alert_id=None, filename=None, delivery=None):
         if not is_login() or not (is_operator() or is_admin() or is_field()):
             if delivery:
@@ -1004,7 +1023,10 @@ def register_routes(app):
                 return {'error': 'Evidence unavailable'}, 404
             record_id, path = found
             if kind == 'snapshot':
-                response = send_file(path, conditional=True)
+                try:
+                    response = send_media(path)
+                except media_crypto.MediaCryptoError as exc:
+                    return evidence_refused(exc, kind, record_id, delivery)
                 auth.event(conn, 'view_snapshot', get_user_id(), record_id)
                 return private_evidence(response)
             if delivery != 'media':
@@ -1012,6 +1034,8 @@ def register_routes(app):
 
         try:
             playable = browser_clip(path)
+        except media_crypto.MediaCryptoError as exc:
+            return evidence_refused(exc, kind, record_id, delivery)
         except ClipError as exc:
             return clip_problem(delivery, str(exc), 422)
         except ClipToolError:
@@ -1035,8 +1059,11 @@ def register_routes(app):
             date = secure_filename(timestamp.replace(' ', '_').replace(':', '-')) if timestamp else 'time-unavailable'
             suffix = '_recovered' if recovered else ''
             name = f'{label}_{camera}_{date}{suffix}.mp4'
-        response = send_file(playable, mimetype='video/mp4', conditional=True,
-                             as_attachment=download, download_name=name or path.name)
+        try:
+            response = send_media(playable, mimetype='video/mp4', as_attachment=download,
+                                  download_name=name or path.name)
+        except media_crypto.MediaCryptoError as exc:
+            return evidence_refused(exc, kind, record_id, delivery)
         with closing(get_connection()) as conn, conn:
             auth.event(conn, 'download_clip' if download else 'view_clip', get_user_id(), record_id)
         return private_evidence(response)

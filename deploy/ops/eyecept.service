@@ -17,6 +17,9 @@ Environment=HOME=@EYECEPT_HOME@/cache MPLCONFIGDIR=@EYECEPT_HOME@/cache/mpl YOLO
 RuntimeDirectory=eyecept
 RuntimeDirectoryMode=0750
 UMask=0077
+# Media encryption keyring: sealed by systemd-creds in /etc/credstore.encrypted (or /run/credstore.encrypted for the
+# volatile mode) and decrypted by systemd into memory readable only by this service ($CREDENTIALS_DIRECTORY).
+LoadCredentialEncrypted=eyecept-media-keys
 ExecStartPre=@EYECEPT_HOME@/venv/bin/python @EYECEPT_HOME@/ops/preflight.py
 ExecStart=@EYECEPT_HOME@/venv/bin/gunicorn -c @EYECEPT_HOME@/ops/gunicorn.conf.py main:app
 ExecStartPost=@EYECEPT_HOME@/venv/bin/python @EYECEPT_HOME@/ops/ready.py

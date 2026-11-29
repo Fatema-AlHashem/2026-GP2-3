@@ -1,6 +1,12 @@
-"""Offline staged backup/restore. Pipe the tar stream through age, using a separately held recovery key."""
+"""Offline staged backup/restore.
+
+The archive (database, configuration, saved media) is encrypted with the media keyring (AES-256-GCM, see
+app/media_crypto.py) unless --no-encrypt is given, e.g. to pipe it through age with a separately held key instead.
+The keyring itself is never part of the archive: restoring on a new host needs the keyring from its recovery copy.
+"""
 import argparse
 from contextlib import closing
+import io
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -8,6 +14,13 @@ import sqlite3
 import sys
 import tarfile
 import tempfile
+
+_BASE = Path(__file__).resolve().parents[1]
+# Deployed layout: <EYECEPT_HOME>/app/media_crypto.py; a source checkout keeps the app beside ops/.
+sys.path.insert(0, str(_BASE / 'app' if (_BASE / 'app' / 'media_crypto.py').is_file() else _BASE))
+import media_crypto  # noqa: E402
+
+CONTEXT = "eyecept-archive"
 
 SAVED = ("snapshots", "clips", "recorded_videos", "debug_uploads", "debug_reports/annotated_videos",
          "debug_reports/replay_evidence", "debug_reports/batch_processing")
@@ -40,7 +53,28 @@ def create(root, config, stream):
                     if path.is_file(): tar.add(path,arcname=path.relative_to(root).as_posix())
 
 
+class _Decrypted(io.RawIOBase):
+    def __init__(self, stream):
+        self.chunks, self.buffer = media_crypto.iter_decrypt_stream(stream, CONTEXT), b""
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        while not self.buffer:
+            try:
+                self.buffer = next(self.chunks)
+            except StopIteration:
+                return 0
+        n = min(len(b), len(self.buffer))
+        b[:n], self.buffer = self.buffer[:n], self.buffer[n:]
+        return n
+
+
 def restore(target,stream):
+    stream = io.BufferedReader(stream, 1024 * 1024) if not hasattr(stream, "peek") else stream
+    if stream.peek(8)[:8] == media_crypto.MAGIC:
+        stream = io.BufferedReader(_Decrypted(stream), 1024 * 1024)
     target.mkdir(mode=0o700,parents=True,exist_ok=False)
     prefixes=tuple("app/"+d+"/" for d in SAVED)
     with tarfile.open(fileobj=stream,mode="r|") as tar:
@@ -66,13 +100,20 @@ if __name__=="__main__":
     home=Path(os.environ.get("EYECEPT_HOME","/srv/eyecept"))
     c.add_argument("--root",type=Path,default=home)
     c.add_argument("--config",type=Path,default=home/"config"/"eyecept.env")
+    c.add_argument("--no-encrypt",action="store_true",help="emit a plain tar for an external encryptor (age)")
     r=actions.add_parser("restore")
     r.add_argument("new_directory",type=Path)
     args=p.parse_args()
     os.umask(0o077)
     if args.action=="create":
-        if sys.stdout.isatty(): p.error("Pipe the private backup directly to encryption")
-        create(args.root,args.config,sys.stdout.buffer)
+        if sys.stdout.isatty(): p.error("Pipe the backup to a file or to another program")
+        if args.no_encrypt:
+            create(args.root,args.config,sys.stdout.buffer)
+        else:
+            writer = media_crypto.EncryptingWriter(sys.stdout.buffer, CONTEXT, media_crypto.get_keyring(required=True))
+            create(args.root,args.config,writer)
+            writer.finish()
+            sys.stdout.buffer.flush()
     else:
         restore(args.new_directory,sys.stdin.buffer)
         print("Restored SQLite and saved files to the new directory.",file=sys.stderr)

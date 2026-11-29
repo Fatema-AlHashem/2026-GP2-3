@@ -66,3 +66,11 @@ venv/
 /converted_models/**/cache/
 
 # ---- Bundled Python runtime and deployment build outputs ----
+
+# ---- Media encryption keys and encrypted backups (never commit) ----
+*.dpapi
+*media-keys*
+*keyring*.json
+credstore*/
+*.tar.enc
+*.db.enc

@@ -1,6 +1,7 @@
 """Source-frame metadata and timestamp validation shared by Eyecept streams."""
 from dataclasses import dataclass
 import math
+import os
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,15 @@ class PresentationVideoCapture:
     """
     def __init__(self, path):
         import av
-        self.container = av.open(str(path))
+        import media_crypto
+        # Encrypted uploads are decoded straight from a decrypting file object: no plaintext copy is made.
+        self._source = media_crypto.open_video_input(path)
+        try:
+            self.container = av.open(self._source)
+        except BaseException:
+            if not isinstance(self._source, str):
+                self._source.close()
+            raise
         self.stream = self.container.streams.video[0]
         self.frames = iter(self.container.decode(self.stream))
         self.fps = float(self.stream.average_rate) if self.stream.average_rate else 0.0
@@ -224,6 +233,8 @@ class PresentationVideoCapture:
             self.opened = False
             self._pending = None
             self.container.close()
+            if not isinstance(self._source, str):
+                self._source.close()
 
 
 class FrameSequenceCapture:
@@ -262,7 +273,18 @@ class PresentationWriter:
     def __init__(self, path, fps, size):
         import av
         from fractions import Fraction
-        self.container = av.open(path, 'w', format='mp4', options={'movflags': '+faststart'})
+        import media_crypto
+        # With media encryption on, the MP4 is assembled in a ScratchFile (RAM on Linux) and encrypted into
+        # ``path`` (the reserved placeholder) on release, so no plaintext recording is left on disk.
+        self.path = path
+        self.scratch = media_crypto.ScratchFile(os.path.basename(str(path))) if media_crypto.encrypting() else None
+        try:
+            self.container = av.open(self.scratch.path if self.scratch else path, 'w', format='mp4',
+                                     options={'movflags': '+faststart'})
+        except BaseException:
+            if self.scratch is not None:
+                self.scratch.close()
+            raise
         try:
             self.clock = Fraction(1, 90000)
             self.stream = self.container.add_stream('libx264', rate=Fraction(fps).limit_denominator(1001))
@@ -278,6 +300,8 @@ class PresentationWriter:
             self.last = -1
         except BaseException:
             self.container.close()
+            if self.scratch is not None:
+                self.scratch.close()
             raise
 
     def isOpened(self):
@@ -316,3 +340,11 @@ class PresentationWriter:
             finally:
                 self.container.close()
                 self.container = None
+                if self.scratch is not None:
+                    import media_crypto
+                    try:
+                        if self.scratch.size():
+                            media_crypto.seal_file(self.scratch.path, self.path, replace=True)
+                    finally:
+                        self.scratch.close()
+                        self.scratch = None

@@ -18,7 +18,8 @@ from pipeline_runtime import (SourceFrame, VideoTimestampClock, MediaPipeTimesta
                               PresentationWriter, LiveEquivalentPacer, LIVE_MAX_GAP_SECONDS)
 from live_stream_hub import LiveStreamHub
 from live_camera import LiveCapture
-from alert_video import AlertClipWriter
+from alert_video import AlertClipWriter, SealedVideoWriter
+import media_crypto
 from threat_levels import ThreatLedger, BehaviourEvents, DepartureEvidence, DepartureRule, attention_heads, eligible_head_track, visible_edges, LEVEL_NAMES, NOTIFY_US, WATCH_MATCH_SIMILARITY, WATCH_CONFIRMATIONS
 # Person-level association and per-person behaviour state (added 2026-11-18).
 from association_overlay import AssociationOverlay
@@ -5151,13 +5152,14 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     else:
                         snapshot_file = f'snapshots/roi_{stamp}.jpg'
                         clip_file = f'clips/roi_{stamp}.mp4'
-                    cv2.imwrite(snapshot_file, evidence)
+                    # Same JPEG encoder as cv2.imwrite; encrypted before it reaches disk when encryption is on.
+                    media_crypto.write_image(snapshot_file, evidence)
                     roi_snapshot = snapshot_file
                     roi_clip = clip_file
                     # Live-equivalent replay buffers analysed frames spaced like live ones; use live's clip rate.
                     fps_out = source_fps if replay_mode and not live_equivalent_replay else 15.0
                     if replay_mode:
-                        writer = cv2.VideoWriter(clip_file, cv2.VideoWriter_fourcc(*'mp4v'), fps_out, (w, h))
+                        writer = SealedVideoWriter(clip_file, cv2.VideoWriter_fourcc(*'mp4v'), fps_out, (w, h))
                     else:
                         writer = AlertClipWriter(clip_file, fps_out, (w, h))
                     if writer.isOpened():

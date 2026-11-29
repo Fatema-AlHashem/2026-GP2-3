@@ -1,6 +1,7 @@
 ﻿"""Persistent, single-worker queue for isolated full-pipeline MP4 replay."""
 import copy
 import json
+import shutil
 import os
 import math
 import re
@@ -13,6 +14,8 @@ from pathlib import Path
 import cv2
 from flask import Blueprint, Response, abort, current_app, has_app_context, jsonify, request, send_file
 from media_upload import copy_limited, probe_mp4 as probe
+import media_crypto
+from website.protected_media import media_problem, send_media
 from website.session import get_user_id, is_login, is_operator
 from model.evidence import register_recording
 
@@ -380,7 +383,7 @@ def source(bid, vid):
         v = require_video(require_batch(bid), vid)
         if not os.path.isfile(v['path']):
             abort(404)
-        return send_file(v['path'], mimetype='video/mp4', conditional=True)
+        return protected(v['path'], mimetype='video/mp4')
 
 
 @bp.route('/api/batches/<bid>/videos/<vid>/roi', methods=['POST'])
@@ -503,7 +506,16 @@ def result_file(bid, vid, kind):
             abort(404)
         path = v.get('output_' + kind)
         if not path or not os.path.isfile(path): abort(404)
-        return send_file(path, as_attachment=request.args.get('inline') != '1', conditional=True)
+        return protected(path, as_attachment=request.args.get('inline') != '1')
+
+
+def protected(path, **options):
+    """Original bytes of a batch file (decrypted in memory when stored encrypted), never cached."""
+    try:
+        return send_media(path, evidence=False, **options)
+    except media_crypto.MediaCryptoError as exc:
+        status, message = media_problem(exc)
+        return {'error': message}, status
 
 
 @bp.route('/api/batches/<bid>/download')
@@ -511,9 +523,12 @@ def download_batch(bid):
     import tempfile
     with lock:
         b = copy.deepcopy(require_batch(bid))
-    # TemporaryFile is automatically removed when its response stream closes.
+    # TemporaryFile is automatically removed when its response stream closes. With media encryption on, the
+    # ZIP (which holds decrypted recordings for the authorized download) is assembled in a ScratchFile instead,
+    # in RAM on Linux, so no decrypted copy is written to disk.
     DATA.mkdir(parents=True, exist_ok=True)
-    archive = tempfile.TemporaryFile(mode='w+b', prefix='batch-', suffix='.zip', dir=DATA)
+    scratch = media_crypto.ScratchFile('batch.zip') if media_crypto.encrypting() else None
+    archive = scratch.open('w+b') if scratch else tempfile.TemporaryFile(mode='w+b', prefix='batch-', suffix='.zip', dir=DATA)
     try:
         with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_STORED) as z:
             z.writestr('batch_summary.json', json.dumps(b, ensure_ascii=False, indent=2))
@@ -522,12 +537,23 @@ def download_batch(bid):
                     for kind in ('video', 'metadata'):
                         path = v.get('output_' + kind)
                         if path and os.path.isfile(path):
-                            z.write(path, kind + '/' + os.path.basename(path))
+                            name = kind + '/' + os.path.basename(path)
+                            if media_crypto.is_encrypted(path):
+                                with media_crypto.open_media(path, evidence=False) as source, \
+                                        z.open(name, 'w', force_zip64=True) as target:
+                                    shutil.copyfileobj(source, target, 1024 * 1024)
+                            else:
+                                z.write(path, name)
         archive.seek(0)
         response = send_file(archive, mimetype='application/zip', as_attachment=True,
                              download_name='Eyecept_batch_' + bid + '.zip')
         response.call_on_close(archive.close)
+        if scratch is not None:
+            response.call_on_close(scratch.close)
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
         return response
     except BaseException:
         archive.close()
+        if scratch is not None:
+            scratch.close()
         raise

@@ -35,6 +35,19 @@ def main():
         sms_gateway_settings()
     elif os.getenv("EYECEPT_SMS_ENABLED", "0").lower() not in ("0", "false", "no", "off", ""):
         raise RuntimeError("EYECEPT_SMS_ENABLED must be 0 or 1")
+    # Media encryption at rest: production refuses to start without a working media keyring, so evidence is
+    # never written unencrypted. The keyring arrives as the systemd credential eyecept-media-keys.
+    import media_crypto
+    if media_crypto.policy() != "required":
+        raise RuntimeError("Production requires EYECEPT_MEDIA_ENCRYPTION=required (or unset)")
+    try:
+        keyring = media_crypto.get_keyring(required=True)
+        media_crypto.self_test(keyring)
+    except media_crypto.MediaCryptoError as exc:
+        raise RuntimeError(f"Media encryption key unavailable ({exc}). Install the keyring with "
+                           "ops/media_keys.py server-install; see EYECEPT_ENCRYPTION_REPORT.md, Recovery") from None
+    encryption = {"policy": "required", "active_key": keyring.active, "fingerprint": keyring.fingerprint(keyring.active),
+                  "keys": len(keyring.keys), "source": keyring.source.split(":")[0]}
     # Validate the same origin and secret constraints as the web worker.
     from flask import Flask
     from website.browser_security import configure_sessions, protect_browser
@@ -122,7 +135,7 @@ def main():
                                                       "reason", "limitation")} for r in models],
                       "head": head_backend, "hands": hands, "vram_after_warmup": vram,
                       "pose": "loaded (CPU)", "behaviour_pose": "RTMPose on CPU (advisory layer)",
-                      "encoder": "libx264", "cameras_started": 0}, default=str))
+                      "encoder": "libx264", "media_encryption": encryption, "cameras_started": 0}, default=str))
 
 
 if __name__ == "__main__":

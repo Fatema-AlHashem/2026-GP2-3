@@ -1,5 +1,5 @@
 """Record and prepare browser-playable alert evidence."""
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from functools import lru_cache
 import hashlib
 import json
@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 
+import media_crypto
 from model.evidence import regular_under
 
 
@@ -32,10 +33,11 @@ class ClipToolError(RuntimeError):
     """The server could not run the media tools or store their result."""
 
 
-def run_tool(command, timeout):
+def run_tool(command, timeout, pass_fds=()):
+    extra = {'pass_fds': tuple(pass_fds)} if pass_fds else {}
     try:
         return subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
-                              errors='replace', timeout=timeout, creationflags=NO_WINDOW)
+                              errors='replace', timeout=timeout, creationflags=NO_WINDOW, **extra)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ClipToolError(f'Could not run {command[0]}') from exc
 
@@ -47,29 +49,49 @@ def has_h264_encoder(executable):
 
 
 class AlertClipWriter:
-    """Encode annotated frames once and publish the file only after finalization."""
+    """Encode annotated frames once and publish the file only after finalization.
+
+    With media encryption on, FFmpeg writes into a ScratchFile (an in-memory file on Linux, so the clip's
+    plaintext never reaches a disk) and release() encrypts it into the evidence path.
+    """
 
     def __init__(self, filename, fps, size):
         self.path = Path(filename)
         width, height = size
         self.frame_shape = (height, width, 3)
         self.staged = None
+        self.scratch = None
+        self.pass_fds = ()
         self.process = None
         self.fallback = None
         self.frames = 0
         self.failed = False
         try:
-            with tempfile.NamedTemporaryFile(prefix=f'.{self.path.stem}.', suffix='.mp4',
-                                             dir=self.path.parent, delete=False) as output:
-                self.staged = Path(output.name)
+            self.encrypt = media_crypto.encrypting()
+        except media_crypto.MediaKeyUnavailable as exc:
+            # Encryption is required but no key is loaded: record nothing rather than store plaintext evidence.
+            logger.error('Alert video %s not recorded: %s', self.path.name, exc)
+            self.encrypt, self.failed = True, True
+            return
+        try:
             encoder = shutil.which('ffmpeg')
-            if encoder and has_h264_encoder(encoder):
+            use_ffmpeg = bool(encoder) and has_h264_encoder(encoder)
+            if self.encrypt:
+                # The OpenCV fallback picks the container from the extension, so it needs a named RAM file.
+                self.scratch = media_crypto.ScratchFile(self.path.name, named=not use_ffmpeg)
+                self.staged, self.pass_fds = Path(self.scratch.path), self.scratch.pass_fds
+            else:
+                with tempfile.NamedTemporaryFile(prefix=f'.{self.path.stem}.', suffix='.mp4',
+                                                 dir=self.path.parent, delete=False) as output:
+                    self.staged = Path(output.name)
+            if use_ffmpeg:
+                extra = {'pass_fds': self.pass_fds} if self.pass_fds else {}
                 self.process = subprocess.Popen(
                     [encoder, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
                      '-f', 'rawvideo', '-pixel_format', 'bgr24', '-video_size', f'{width}x{height}',
                      '-framerate', str(fps), '-i', 'pipe:0', '-an', '-filter_threads', '1',
                      '-vf', PAD, *H264, *MP4, str(self.staged)],
-                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW, **extra,
                 )
                 return
         except (OSError, ClipToolError):
@@ -105,6 +127,14 @@ class AlertClipWriter:
         if self.staged is None:
             return
         staged, self.staged = self.staged, None
+        try:
+            self._finish(staged)
+        finally:
+            if self.scratch is not None:
+                self.scratch.close()
+                self.scratch = None
+
+    def _finish(self, staged):
         if self.process is not None:
             try:
                 self.process.stdin.close()
@@ -118,6 +148,21 @@ class AlertClipWriter:
                 self.failed = True
         elif self.fallback is not None:
             self.fallback.release()
+        if self.encrypt:
+            try:
+                if not self.scratch.size():
+                    return
+                if self.frames and not self.failed:
+                    # Encrypt and publish atomically; fails if an evidence file already occupies the destination.
+                    media_crypto.seal_file(staged, self.path)
+                else:
+                    # Keep the incomplete recording for manual recovery, encrypted and never served (dot name).
+                    kept = self.path.with_name(f'.{self.path.stem}.incomplete-{os.urandom(4).hex()}.mp4')
+                    media_crypto.seal_file(staged, kept, context=kept.name)
+                    logger.error('Could not finalize %s. Encrypted recording data retained at %s', self.path, kept)
+            except (OSError, media_crypto.MediaCryptoError):
+                logger.exception('Could not publish %s', self.path)
+            return
         try:
             if not staged.stat().st_size:
                 staged.unlink()
@@ -131,11 +176,56 @@ class AlertClipWriter:
             logger.exception('Could not publish %s. Recording data retained at %s', self.path, staged)
 
 
+class SealedVideoWriter:
+    """cv2.VideoWriter whose finished file is stored encrypted when media encryption is on (replay evidence).
+
+    The frames go to a named ScratchFile (RAM-backed /dev/shm on Linux) and release() encrypts the result into
+    ``filename``. Without encryption it is exactly cv2.VideoWriter(filename, ...), as before.
+    """
+
+    def __init__(self, filename, fourcc, fps, size):
+        import cv2
+        self.path = Path(filename)
+        self.scratch = None
+        self.writer = None
+        try:
+            encrypt = media_crypto.encrypting()
+        except media_crypto.MediaKeyUnavailable as exc:
+            logger.error('Video %s not recorded: %s', self.path.name, exc)
+            return
+        if encrypt:
+            self.scratch = media_crypto.ScratchFile(self.path.name, named=True)
+        self.writer = cv2.VideoWriter(self.scratch.path if self.scratch else str(self.path), fourcc, fps, size)
+
+    def isOpened(self):
+        return self.writer is not None and self.writer.isOpened()
+
+    def write(self, frame):
+        if self.writer is not None:
+            self.writer.write(frame)
+
+    def release(self):
+        if self.writer is None:
+            return
+        writer, self.writer = self.writer, None
+        writer.release()
+        if self.scratch is not None:
+            try:
+                if self.scratch.size():
+                    media_crypto.seal_file(self.scratch.path, self.path, replace=True)
+            except (OSError, media_crypto.MediaCryptoError):
+                logger.exception('Could not store encrypted video %s', self.path)
+            finally:
+                self.scratch.close()
+                self.scratch = None
+
+
 @lru_cache(maxsize=1024)
 def probe_clip(path, version):
-    result = run_tool(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-show_entries',
-                       'format=format_name:stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,nb_frames',
-                       '-of', 'json', str(path)], timeout=10)
+    with media_crypto.plaintext_path(path) as view:
+        result = run_tool(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-show_entries',
+                           'format=format_name:stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,nb_frames',
+                           '-of', 'json', view.path], timeout=10, pass_fds=view.pass_fds)
     if result.returncode == 0:
         info = json.loads(result.stdout)
         video = next((stream for stream in info.get('streams', ()) if stream.get('codec_type') == 'video'), None)
@@ -159,10 +249,11 @@ def legacy_reference(path, prefix, frame_number):
     for _, sibling in sorted(candidates, reverse=True)[:5]:
         if not regular_under(path.parent, sibling):
             continue
-        result = run_tool(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov',
-                           '-select_streams', 'v:0', '-show_entries',
-                           'stream=codec_tag_string,avg_frame_rate,extradata', '-show_data',
-                           '-of', 'json', str(sibling)], timeout=10)
+        with media_crypto.plaintext_path(sibling) as view:
+            result = run_tool(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov',
+                               '-select_streams', 'v:0', '-show_entries',
+                               'stream=codec_tag_string,avg_frame_rate,extradata', '-show_data',
+                               '-of', 'json', view.path], timeout=10, pass_fds=view.pass_fds)
         if result.returncode != 0:
             continue
         streams = json.loads(result.stdout).get('streams', [])
@@ -182,7 +273,7 @@ def legacy_reference(path, prefix, frame_number):
 def legacy_video_input(path, directory):
     """Recover MPEG-4 frames from a legacy Eyecept clip interrupted before its index was written."""
     name = re.fullmatch(r'(roi_\d+_\d+_[0-9a-f]{8}_)(\d+)_1\.mp4', path.name)
-    with path.open('rb') as source:
+    with media_crypto.open_media(path, evidence=False) as source:
         prefix = source.read(48)
         # This is the layout of the interrupted OpenCV MP4 writer. The zero-sized
         # mdat extends to EOF, and the group start code identifies MPEG-4 video.
@@ -190,25 +281,40 @@ def legacy_video_input(path, directory):
                 or prefix[28:48] != b'\x00\x00\x00\x08free\x00\x00\x00\x00mdat\x00\x00\x01\xb3'):
             raise ClipError('The clip is incomplete or unreadable.')
         header, rate = legacy_reference(path, name[1], int(name[2]))
-        with tempfile.NamedTemporaryFile(dir=directory, suffix='.m4v', delete=False) as output:
-            staged = Path(output.name)
-            try:
-                output.write(header)
-                source.seek(44)
-                shutil.copyfileobj(source, output)
-                output.close()
-                # The container timestamps are gone. Use the original constant rate
-                # and one timestamp per decoded frame to keep FFmpeg from dropping frames.
-                yield (['-f', 'm4v', '-framerate', rate, '-err_detect', 'explode', '-i', str(staged)],
-                       ['-r', rate, '-vf', f'settb=expr=1/({rate}),setpts=N,{PAD}'])
-            finally:
-                output.close()
+        # The recovered stream is plaintext: keep it in a ScratchFile (RAM on Linux) when media is encrypted.
+        scratch = media_crypto.ScratchFile('legacy.m4v') if media_crypto.is_encrypted(path) else None
+        if scratch is not None:
+            output, staged, fds = scratch.open('wb'), Path(scratch.path), scratch.pass_fds
+        else:
+            output = tempfile.NamedTemporaryFile(dir=directory, suffix='.m4v', delete=False)
+            staged, fds = Path(output.name), ()
+        try:
+            output.write(header)
+            source.seek(44)
+            shutil.copyfileobj(source, output)
+            output.close()
+            # The container timestamps are gone. Use the original constant rate
+            # and one timestamp per decoded frame to keep FFmpeg from dropping frames.
+            yield (['-f', 'm4v', '-framerate', rate, '-err_detect', 'explode', '-i', str(staged)],
+                   ['-r', rate, '-vf', f'settb=expr=1/({rate}),setpts=N,{PAD}'], fds)
+        finally:
+            output.close()
+            if scratch is not None:
+                scratch.close()
+            else:
                 staged.unlink(missing_ok=True)
 
 
 def browser_clip(path):
-    """Reuse compatible sources or one cached MP4 derivative per source version."""
+    """Reuse compatible sources or one cached MP4 derivative per source version.
+
+    Encrypted sources are probed and converted through in-memory plaintext views; a derivative is cached
+    encrypted whenever new media is encrypted, so no plaintext copy is left on disk.
+    """
     try:
+        if not media_crypto.is_encrypted(path) and not media_crypto.plaintext_allowed():
+            raise media_crypto.PlaintextMediaRefused('This evidence file is not encrypted; an administrator must '
+                                                     'run the media encryption migration')
         source_stat = path.stat()
         version = (source_stat.st_ino, source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns)
         if not source_stat.st_size:
@@ -221,7 +327,7 @@ def browser_clip(path):
                 return cached
         try:
             mp4, h264, compatible_audio = probe_clip(path, version)
-            media_input = nullcontext((['-f', 'mov', '-i', str(path)], [] if h264 else ['-vf', PAD]))
+            media_input = clip_input(path, h264)
         except ClipError:
             target = recovered
             mp4, h264, compatible_audio = False, False, True
@@ -240,27 +346,48 @@ def browser_clip(path):
             if (not stat.S_ISDIR(cache_stat.st_mode)
                     or getattr(cache_stat, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 raise ClipToolError('The clip cache directory is unavailable')
-            with tempfile.NamedTemporaryFile(dir=target.parent, suffix='.mp4', delete=False) as output:
-                staged = Path(output.name)
+            seal = media_crypto.encrypting()
+            scratch = media_crypto.ScratchFile(target.name) if seal else None
+            if scratch is not None:
+                staged, output_fds = Path(scratch.path), scratch.pass_fds
+            else:
+                with tempfile.NamedTemporaryFile(dir=target.parent, suffix='.mp4', delete=False) as output:
+                    staged, output_fds = Path(output.name), ()
             try:
-                with media_input as (input_options, timing_and_filters):
+                with media_input as (input_options, timing_and_filters, input_fds):
                     result = run_tool(
                         [encoder, '-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file',
                          '-fflags', '+discardcorrupt', '-threads', '2',
                          *input_options, '-map', '0:v:0', '-map', '0:a:0?', '-filter_threads', '1',
                          *timing_and_filters, *(['-c:v', 'copy'] if h264 else H264),
                          '-c:a', 'copy' if compatible_audio else 'aac',
-                         '-abort_on', 'empty_output_stream', *MP4, str(staged)], timeout=120)
+                         '-abort_on', 'empty_output_stream', *MP4, str(staged)], timeout=120,
+                        pass_fds=tuple(input_fds) + tuple(output_fds))
                 if result.returncode != 0:
                     logger.warning('Could not convert alert video %s: %s', path, result.stderr.strip()[:1000])
                     raise ClipError('A playable MP4 could not be made from this clip.')
                 try:
-                    os.link(staged, target)
+                    if scratch is not None:
+                        media_crypto.seal_file(staged, target)
+                    else:
+                        os.link(staged, target)
                 except FileExistsError:
                     if not regular_under(path.parent, target):
                         raise  # Only accept a regular file published by a concurrent request.
                 return target
             finally:
-                staged.unlink(missing_ok=True)
+                if scratch is not None:
+                    scratch.close()
+                else:
+                    staged.unlink(missing_ok=True)
+    except media_crypto.MediaCryptoError:
+        raise
     except OSError as exc:
         raise ClipToolError('Could not read or store the clip') from exc
+
+
+@contextmanager
+def clip_input(path, h264):
+    """FFmpeg input options for a clip, decrypted into a ScratchFile when the stored clip is encrypted."""
+    with media_crypto.plaintext_path(path) as view:
+        yield ['-f', 'mov', '-i', view.path], [] if h264 else ['-vf', PAD], view.pass_fds

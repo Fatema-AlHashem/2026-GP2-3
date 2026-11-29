@@ -57,6 +57,9 @@ if (( use_systemd )); then
 else
     echo "Installed under $dest. Without systemd, start in the foreground with $dest/ops/start.sh."
 fi
+if [[ ! -f /etc/credstore.encrypted/eyecept-media-keys && ! -f /run/credstore.encrypted/eyecept-media-keys ]]; then
+    echo 'Media keyring not installed: the service will not start until it is (ops/media_keys.py server-install).'
+fi
 if command -v nvidia-smi >/dev/null; then
     driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n1)
     echo "NVIDIA driver $driver detected (the pinned CUDA 13.0 libraries need driver 580 or newer)."

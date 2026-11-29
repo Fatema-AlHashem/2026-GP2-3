@@ -186,7 +186,32 @@ Application code does not change. Settings that may change:
 | Camera addresses (VPN) | `EYECEPT_ALLOWED_CAMERA_URLS` (`--camera`), WireGuard peers |
 | Execution mode | `EYECEPT_EXECUTION_MODE` |
 
-Move data with `ops/archive.py create | <encrypt>` on the old host and `ops/archive.py restore` on the new one.
+Move data with `ops/archive.py create > backup.tar.enc` on the old host (encrypted with the media keyring) and
+`ops/archive.py restore NEWDIR < backup.tar.enc` on the new one, after installing the same keyring there
+(`ops/media_keys.py server-install`). The keyring is never inside the archive.
+
+## 9a. Media encryption at rest (required in production)
+
+Evidence snapshots and clips, annotated recordings, uploaded replay videos, replay evidence, clip-conversion caches,
+side-by-side results and database backups are stored encrypted (AES-256-GCM, pyca/cryptography; format and design
+in `app/media_crypto.py` and `EYECEPT_ENCRYPTION_REPORT.md`). Authorized users see the original media through the
+existing pages; decryption happens in memory on each authorized request.
+
+The keyring is a systemd credential, never a file in the data, backup or Git tree:
+
+```bash
+# on a team laptop (Windows, DPAPI-protected escrow copy), then seal it on the server:
+py -3.12 -I ops/media_keys.py generate --out D:/Eyecept_Keys/hosted-media-keys.dpapi
+py -3.12 -I ops/media_keys.py push --keyring D:/Eyecept_Keys/hosted-media-keys.dpapi --ssh "ssh ubuntu@<host>"
+# on the server (preflight refuses to start without it):
+sudo /srv/eyecept/venv/bin/python /srv/eyecept/ops/media_keys.py server-status
+```
+
+`eyecept.service` loads it with `LoadCredentialEncrypted=eyecept-media-keys` from `/etc/credstore.encrypted`
+(sealed with the systemd host key). `push --volatile` keeps it only in `/run/credstore.encrypted` (RAM): a stolen disk
+image then holds no usable key, but the key must be pushed again after each reboot or restore. Existing unencrypted
+media: `ops/encrypt_existing.py` (dry-run, encrypted backup, resumable migration, verification). Database backups:
+`ops/secure_backup.py`. Print the recovery sheet once (`media_keys.py recovery-sheet`) and keep it in a password manager.
 
 ## 10. Adding another GPU vendor later (not implemented)
 

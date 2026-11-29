@@ -27,3 +27,4 @@ pi-torchreid==1.4.0
 onnxruntime==1.31.0
 openvino==2026.4.1
 mediapipe==1.0.1
+cryptography==50.0.2

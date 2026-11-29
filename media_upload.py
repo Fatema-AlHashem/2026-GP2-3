@@ -4,6 +4,8 @@ import math
 
 import cv2
 
+import media_crypto
+
 
 GIB = 1024 ** 3
 MAX_PIXELS = 4096 * 2304
@@ -15,6 +17,8 @@ class UploadTooLarge(ValueError):
 
 
 def copy_limited(stream, path, limit):
+    if media_crypto.encrypting():
+        return _copy_encrypted(stream, path, limit)
     total = 0
     # Only unlink a file created by this call, including on a disconnected upload.
     with Path(path).open('xb') as target:
@@ -31,7 +35,27 @@ def copy_limited(stream, path, limit):
     return total
 
 
+def _copy_encrypted(stream, path, limit):
+    """Encrypt the upload while it arrives: its plaintext never reaches disk. The file appears only when complete."""
+    total = 0
+    with media_crypto.encrypted_output(path) as target:
+        while chunk := stream.read(1024 * 1024):
+            total += len(chunk)
+            if total > limit:
+                raise UploadTooLarge('Video exceeds its size limit')
+            target.write(chunk)
+    return total
+
+
 def probe_mp4(path):
+    if media_crypto.is_encrypted(path):
+        # OpenCV needs a path: probe a decrypted view held in RAM (Linux) that is destroyed right after.
+        with media_crypto.plaintext_path(path) as view:
+            return _probe_plain(view.path)
+    return _probe_plain(path)
+
+
+def _probe_plain(path):
     with Path(path).open('rb') as source:
         header = source.read(12)
     if len(header) != 12 or header[4:8] != b'ftyp':
