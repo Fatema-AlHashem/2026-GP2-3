@@ -61,7 +61,7 @@ if (typeof document !== 'undefined') {
 
       details.addEventListener('toggle', async () => {
         if (!details.open) return;
-        list.textContent = 'Loading recordingsâ€¦';
+        list.textContent = 'Loading recordings…';
         try {
           const response = await fetch('/hand_debug_results/' + encodeURIComponent(panel.dataset.cameraId), {cache: 'no-store'});
           if (!response.ok) throw new Error('Recordings unavailable');

@@ -473,13 +473,31 @@ class DepartureEvidence:
       4. the footprint shows the background again (separate exit background, learned only from pixels far from
          every body that stayed stable since the previous processed frame) and changed since S was last seen.
     Bodies visible on the same frame as S cannot be S, so they do not block S's exit.
+
+    Empty-scene anchoring (2026-11-30, IP + USB departure fix). Measured on the hosted T3 trials: after the visitors
+    left, a single UNTRACKED person box (a low-confidence YOLO box that BoT-SORT never turned into a track: a
+    reflection, a door edge, a partial body) replaced the comparison image; nothing changed inside that box
+    afterwards, so the scene was never recognised as empty again (trial 40: empty for 7 frames, one such box, then
+    never empty; trial 41: 51 empty frames, 0 recognised; trial 13: 72/72 not recognised). The departure, and with it
+    the next Distinct Appearance Episode, was lost on both camera types. Now:
+      * the bodies that must have left are those of the last frame that had a TRACKED body (unchanged test);
+      * the boxes of later untracked-only frames block emptiness only while their area still differs from how it
+        looked on that tracked frame (something new is there) AND from the learned background;
+      * a global exposure / white-balance shift (USB webcams brighten while dark-clothed visitors are in view and
+        darken when they leave: +11 grey levels measured on the supplied USB recording) is removed before the
+        per-cell thresholds, estimated as the per-channel median over the cells that are not being tested.
+    The thresholds (16 % of body cells changed > 18, <= 20 % of other cells changed > 35) are unchanged.
     """
     EXIT_REACH = 0.45
     EXIT_MARGIN_CELLS = 2      # exit background is never learned within 2 cells (~2 % of the width) of a body
     STABLE_DELTA = 18
+    MAX_EXPOSURE_SHIFT = 60    # larger global shifts are not treated as exposure (camera moved / lights switched)
+    MIN_EXPOSURE_CELLS = 0.20  # share of the 96x54 grid needed to estimate the shift
 
     def __init__(self):
         self.reference = self.bodies = None
+        self.tracked_reference = self.tracked_bodies = None
+        self.flicker_bodies = None
         self.background = self.background_known = None
         self.edges = {}
         self.frame_no = 0
@@ -507,10 +525,19 @@ class DepartureEvidence:
             y1, y2 = max(0, int(y1*54/h)), min(54, max(1, int(y2*54/h)+1))
             return np.s_[y1:y2, x1:x2]
 
+        def exposure(model, cells):
+            """Current image with a global per-channel exposure shift against `model` removed (median over `cells`)."""
+            if cells.sum() < self.MIN_EXPOSURE_CELLS * cells.size:
+                return image
+            shift = np.median(image[cells] - model[cells], axis=0)
+            if np.max(np.abs(shift)) > self.MAX_EXPOSURE_SHIFT:
+                return image
+            return image - np.round(shift).astype(np.int16)
+
         def changed(reference, region, background):
             if not region.any() or not background.any():
                 return False
-            delta = np.max(np.abs(image - reference), axis=2)
+            delta = np.max(np.abs(exposure(reference, background) - reference), axis=2)
             return np.mean(delta[region] > 18) >= .16 and np.mean(delta[background] > 35) <= .20
 
         def restored(region, model=None, known_mask=None):
@@ -519,7 +546,18 @@ class DepartureEvidence:
             known = region & known_mask
             if not region.any() or known.sum() < .5 * region.sum():
                 return None
-            return np.mean(np.max(np.abs(image[known] - model[known]), axis=1) > 35) <= .20
+            reference_cells = known_mask & ~region
+            if persons:
+                reference_cells &= ~self.bodies
+            current = exposure(model, reference_cells)
+            return np.mean(np.max(np.abs(current[known] - model[known]), axis=1) > 35) <= .20
+
+        def unchanged_since(reference, region, outside):
+            """True when `region` looks as it did in `reference` (nothing new arrived there)."""
+            if not region.any():
+                return True
+            delta = np.max(np.abs(exposure(reference, outside) - reference), axis=2)
+            return np.mean(delta[region] > 35) <= .20
 
         empty = False
         if persons:
@@ -527,6 +565,12 @@ class DepartureEvidence:
             for person in persons:
                 mask[footprint(person['box'])] = True
             self.reference, self.bodies = image, mask
+            if any(p.get('track_id') is not None for p in persons):
+                self.tracked_reference, self.tracked_bodies = image, mask
+                self.flicker_bodies = None
+            elif self.tracked_reference is not None:
+                # Untracked-only frame: remember where the boxes were, keep the tracked anchor.
+                self.flicker_bodies = mask if self.flicker_bodies is None else (self.flicker_bodies | mask)
             for person in persons:
                 subject = by_track.get(person.get('track_id'))
                 if subject in visible:
@@ -538,10 +582,25 @@ class DepartureEvidence:
                     else:
                         self.edges.pop(subject, None)
         elif not heads and self.reference is not None:
-            empty = changed(self.reference, self.bodies, ~self.bodies)
-            if empty:
-                restoration = restored(self.bodies)
-                empty = restoration is None or bool(restoration)
+            if self.tracked_reference is None:
+                # Only untracked boxes were ever seen: original test against the last occupied image.
+                empty = changed(self.reference, self.bodies, ~self.bodies)
+                if empty:
+                    restoration = restored(self.bodies)
+                    empty = restoration is None or bool(restoration)
+            else:
+                flicker = self.flicker_bodies if self.flicker_bodies is not None else np.zeros_like(self.tracked_bodies)
+                # The tracked bodies must have left (original test, anchored on the last tracked frame).
+                empty = changed(self.tracked_reference, self.tracked_bodies, ~(self.tracked_bodies | flicker))
+                if empty:
+                    restoration = restored(self.tracked_bodies)
+                    empty = restoration is None or bool(restoration)
+                later = flicker & ~self.tracked_bodies
+                if empty and later.any():
+                    # Later untracked boxes: block only if something new is still there.
+                    outside = ~(self.tracked_bodies | flicker)
+                    empty = (unchanged_since(self.tracked_reference, later, outside)
+                             or restored(later) is True)
 
         exits = set()
         occupied = None
