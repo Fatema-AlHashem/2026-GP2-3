@@ -219,7 +219,10 @@ class ThreatLedger:
             else:
                 keep.append(item)
         while len(keep) > self.PENDING_MAX_ITEMS:
-            item = keep.pop(0)
+            # Appearance-only segments (no attention) are far more numerous since DAE counts appearances; drop
+            # the oldest of those first so that pending attention is not pushed out by them.
+            index = next((i for i, it in enumerate(keep) if not (it['row'].total_us or it['row'].uncertain_us)), 0)
+            item = keep.pop(index)
             self._emit('pending_expired', item['subject'], reason='retention_count',
                        attention_s=item['row'].total_us / 1e6, occurrences=item['row'].occurrences)
         self.pending = keep
@@ -401,6 +404,19 @@ class ThreatLedger:
                 spans[-1][1] = frame
             else:
                 spans.append([frame, frame])
+            # DAE (PBI-12, approved requirement; corrected 2026-11-30): a Distinct Appearance Episode is an
+            # appearance, counted independently of head orientation and CAD. It is counted on the first frame of
+            # an appearance in which the subject is visible and not under identity review; another one only
+            # after a verified departure (row.end_departure resets qualified_here). A provisional track's
+            # appearance reaches a Person ID only through the existing identity-evidence paths (merge on Re-ID
+            # confirmation of the same track, or pending records credited with watch-transfer proof).
+            if not row.qualified_here and subject not in suspended:
+                row.occurrences += 1
+                row.qualified_here = True
+                self._emit('occurrence', subject, occurrences=row.occurrences,
+                           reason='first_appearance' if row.occurrences == 1 else 'appearance_after_departure',
+                           attention_s=row.total_us / 1e6)
+            # CAD: strictly qualifying attention (head toward the ROI), unchanged.
             if subject not in attending:
                 row.last_attention = -1
             else:
@@ -411,12 +427,6 @@ class ThreatLedger:
                     if uncertain or row.last_uncertain:
                         row.uncertain_us += delta
                 row.last_attention, row.last_uncertain = now, uncertain
-                if not row.qualified_here:
-                    row.occurrences += 1
-                    row.qualified_here = True
-                    self._emit('occurrence', subject, occurrences=row.occurrences,
-                               reason='first_qualifying_attention' if row.occurrences == 1
-                               else 'attention_after_departure', attention_s=row.total_us / 1e6)
             if not subject.startswith('P') or subject in suspended:
                 continue
             if not row.local_watch and row.total_us >= WATCH_US and row.occurrences >= WATCH_OCCURRENCES:
