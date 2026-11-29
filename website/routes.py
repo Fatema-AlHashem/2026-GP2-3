@@ -508,10 +508,22 @@ def register_routes(app):
             session['reset_flow'] = flow
             session['reset_email'] = email_key
             session.pop('reset_grant', None)
-        user = get_user_by_email(email) if allowed and auth.EMAIL.fullmatch(email) else None
-        if user and mail_slots.acquire(blocking=False):
+        valid = bool(auth.EMAIL.fullmatch(email) or auth.EMAIL.fullmatch(email.lower()))
+        user = get_user_for_recovery(email) if allowed and valid else None
+        # Server log only (the page always shows the same answer): why a code was or was not e-mailed, never the address.
+        outcome = ('rate limited (one request per address per minute)' if not allowed else
+                   'address format not accepted' if not valid else 'no account with this address' if not user else None)
+        if user and not mail_slots.acquire(blocking=False):
+            outcome = 'not sent: two reset e-mails are already being sent'
+            user = None
+        if outcome:
+            print(f'[RESET] code not e-mailed: {outcome}', flush=True)
+        if user:
+            email = user[2]   # the account's stored address (the same mailbox when only letter case differs)
             try:
                 code = auth.start_recovery(app.secret_key, flow, user[0], email)
+                print(f'[RESET] code e-mail queued for account {user[0]}' if code else '[RESET] code not e-mailed: account changed',
+                      flush=True)
 
                 def deliver():
                     try:

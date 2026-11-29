@@ -50,6 +50,17 @@ def get_user_by_email(email):
     conn.close()
     return user
 
+def get_user_for_recovery(email):
+    """The account a password-recovery address belongs to. E-mail addresses are compared without regard to letter
+    case (mail providers ignore it), but only when exactly one account matches; returns None otherwise."""
+    conn = get_connection()
+    try:
+        rows = conn.execute('SELECT * FROM users WHERE email = ?', (email,)).fetchall() or             conn.execute('SELECT * FROM users WHERE lower(email) = lower(?)', (email,)).fetchall()
+    finally:
+        conn.close()
+    return rows[0] if len(rows) == 1 else None
+
+
 def get_user_by_phone(phone):
     conn = get_connection()
     cursor = conn.cursor()
