@@ -40,12 +40,12 @@
 }
 
 </style>
-<section class="gray pb-5">
+<section class="gray pb-5 dashboard-shell">
     <div class="container-fluid">
         <div class="row">
 
-            <div class="col-lg-3 col-md-4 col-sm-12">
-                <div class="property_dashboard_navbar">
+            <div class="col-12 col-xl-3">
+                <nav class="property_dashboard_navbar" aria-label="Dashboard navigation">
 
                     <div class="dash_user_avater">
 
@@ -62,63 +62,34 @@
 
                     </div>
 
-                    <div class="dash_user_menues">
+                    <button class="dashboard-menu-toggle" type="button" aria-controls="dashboard-links" aria-expanded="false">
+                        <i class="fas fa-bars" aria-hidden="true"></i> Menu
+                    </button>
+                    <div class="dash_user_menues" id="dashboard-links">
                         <ul>
 
+                            {% macro nav_link(path, label, section=none) %}
+                            {% set current = request.path == path or (section and request.path.startswith(section)) %}
+                            <li{% if current %} class="active"{% endif %}>
+                                <a href="{{ path }}"{% if current %} aria-current="{{ 'page' if request.path == path else 'location' }}"{% endif %}>{{ label }}</a>
+                            </li>
+                            {% endmacro %}
                             {% if is_admin %}
-
-                            <li class="{% if request.path == '/users_list' %}active{% endif %}">
-                                <a href="/users_list">Users</a>
-                            </li>
-
-                            <li class="{% if request.path == '/user_add' %}active{% endif %}">
-                                <a href="/user_add">Add User</a>
-                            </li>
-
-                            <li class="{% if request.path == '/cameras_list' %}active{% endif %}">
-                                <a href="/cameras_list">Cameras</a>
-                            </li>
-
-                            <li class="{% if request.path == '/camera_add' %}active{% endif %}">
-                                <a href="/camera_add">Add Camera</a>
-                            </li>
-
+                                {{ nav_link('/users_list', 'Users', '/user_update/') }}
+                                {{ nav_link('/user_add', 'Add User') }}
+                                {{ nav_link('/cameras_list', 'Cameras', '/camera_update/') }}
+                                {{ nav_link('/camera_add', 'Add Camera') }}
                             {% endif %}
-
-
                             {% if is_operator %}
-                            <li class="{% if request.path == '/operator_monitoring' %}active{% endif %}">
-                                <a href="/operator_monitoring">Monitoring</a>
-                            </li>
+                                {{ nav_link('/operator_monitoring', 'Monitoring') }}
+                                {{ nav_link('/operator_alerts', 'Alerts') }}
                             {% endif %}
-
-
-                            {% if is_field %}
-                            <li class="{% if request.path == '/field_alerts' %}active{% endif %}">
-                                <a href="/field_alerts">Alerts</a>
-                            </li>
-                            {% endif %}
-
-
-                            {% if is_operator %}
-                            <li class="{% if request.path == '/operator_alerts' %}active{% endif %}">
-                                <a href="/operator_alerts">Alerts</a>
-                            </li>
-                            {% endif %}
+                            {% if is_field %}{{ nav_link('/field_alerts', 'Alerts') }}{% endif %}
                             {% if is_admin or is_operator %}
-                            <li class="{% if request.path == '/operator_analysis' %}active{% endif %}">
-                                <a href="/operator_analysis">Security Analysis</a>
-                            </li>
+                                {{ nav_link('/operator_analysis', 'Security Analysis') }}
                             {% endif %}
-
-                            <li class="{% if request.path == '/update_profile' %}active{% endif %}">
-                                <a href="/update_profile">Update Profile</a>
-                            </li>
-
-                            <li class="{% if request.path == '/update_password' %}active{% endif %}">
-                                <a href="/update_password">Reset Password</a>
-                            </li>
-
+                            {{ nav_link('/update_profile', 'Update Profile') }}
+                            {{ nav_link('/update_password', 'Reset Password') }}
                            <li>
                                 <a href="#"
                                 data-confirm-post="/logout" data-confirm-message="Are you sure you want to logout?">
@@ -131,10 +102,10 @@
                         </ul>
                     </div>
 
-                </div>
+                </nav>
             </div>
 
-            <div class="col-lg-9 col-md-8 col-sm-12">
+            <div class="col-12 col-xl-9">
                 <div class="dashboard-body">
                     {% block content %}{% endblock %}
                 </div>
@@ -144,6 +115,25 @@
     </div>
 </section>
 
+
+<script>
+(() => {
+    const toggle = document.querySelector(".dashboard-menu-toggle");
+    const nav = toggle.closest("nav");
+    nav.classList.add("menu-ready");
+    const close = () => toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", () => {
+        toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    });
+    nav.addEventListener("keydown", event => {
+        if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+            close();
+            toggle.focus();
+        }
+    });
+    window.matchMedia("(max-width: 575.98px)").addEventListener("change", close);
+})();
+</script>
 
 <!-- Reusable Confirm Modal -->
 <div class="modal fade" id="confirmModal" tabindex="-1">

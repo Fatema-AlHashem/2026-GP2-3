@@ -161,7 +161,9 @@ def _checked_url(source):
             or '%' in url.netloc.rpartition('@')[2] or '\\' in source
             or any(ord(c) < 33 or ord(c) > 126 for c in source)):
         raise ValueError('Enter an IP address and port, an HTTP(S)/RTSP stream URL, or a USB camera index.')
-    port = url.port or DEFAULT_PORTS[url.scheme]  # url.port raises ValueError when it is out of range
+    port = url.port if url.port is not None else DEFAULT_PORTS[url.scheme]
+    if port == 0:
+        raise ValueError('Enter a camera port between 1 and 65535.')
     allowed = {u.strip() for u in os.getenv('EYECEPT_ALLOWED_CAMERA_URLS', '').split(',') if u.strip()}
     addresses = camera_addresses(url.hostname, port)
     for address in addresses:
@@ -306,7 +308,9 @@ class BrowserFrames:
         self.lock = threading.Lock()
         self.captures = {}
         self.seen = {}
-        self.lost = set()   # links whose browser reported its camera ended (unplugged) or unavailable
+        # link -> browser clock (ms) of the report that its camera ended (unplugged) or could not be opened; None when
+        # the report carried no time. Present while the camera is lost.
+        self.lost = {}
 
     def open(self, link):
         with self.lock:
@@ -335,12 +339,12 @@ class BrowserFrames:
         with self.lock:
             return time.monotonic() - self.seen.get(link, -1e9) < BROWSER_SILENT_AFTER
 
-    def report_device_lost(self, link):
+    def report_device_lost(self, link, frame_time=None):
         """The registered browser says its camera stopped (unplugged, or it could not be opened): Offline at once,
-        until frames arrive again (PBI-15)."""
+        until a frame captured AFTER this report arrives (PBI-15). ``frame_time`` is the browser's clock at the report."""
         with self.lock:
             self.seen[link] = time.monotonic()
-            self.lost.add(link)
+            self.lost[link] = frame_time
 
     def device_lost(self, link):
         with self.lock:
@@ -349,7 +353,13 @@ class BrowserFrames:
     def push(self, link, frame_time, frame):
         with self.lock:
             self.seen[link] = time.monotonic()
-            self.lost.discard(link)
+            if link in self.lost:
+                stopped_at = self.lost[link]
+                if stopped_at is not None and frame_time <= stopped_at:
+                    # Captured before the browser reported the camera stopped, but delivered late (it was still
+                    # uploading): stale. It must not make the camera look online again, so it is not shown either.
+                    return True
+                del self.lost[link]
             capture = self.captures.get(link)
         if capture is None:
             return False

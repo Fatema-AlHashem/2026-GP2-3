@@ -177,7 +177,11 @@ def frame(link):
         camera = _camera_of(conn, link)
     if request.headers.get('X-Eyecept-Camera-State') == 'stopped':
         # The linked browser's camera ended (unplugged) or could not be opened: shown Offline at once (PBI-15).
-        browser_frames.report_device_lost(link)
+        try:
+            stopped_at = float(request.headers.get('X-Frame-Time', ''))
+        except ValueError:
+            stopped_at = None
+        browser_frames.report_device_lost(link, stopped_at if stopped_at is not None and math.isfinite(stopped_at) else None)
         return {'want': False}
     if not camera or camera[2] != 1 or not browser_frames.wanted(link):
         browser_frames.touch(link)

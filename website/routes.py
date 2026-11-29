@@ -19,7 +19,7 @@ import sqlite3
 import threading
 import uuid
 from werkzeug.utils import secure_filename
-from live_camera import HIDDEN, camera_display, live_source, normalize_camera_source, probe_live_camera
+from live_camera import HIDDEN, camera_display, expand_shorthand, live_source, normalize_camera_source, probe_live_camera
 import browser_camera
 from threat_levels import DepartureRule
 from display_time import display_timestamp, timestamp_parts
@@ -50,14 +50,24 @@ def camera_settings(form, saved=None):
 
 
 def camera_conflict(name, source, camera_type, camera_id=None):
-    resolved = live_source(source, camera_type)
+    # IP sources have already passed network validation in camera_settings. Comparing
+    # saved endpoints must not need DNS or a route to any other camera.
+    def endpoint(value, kind):
+        if kind == 'ip':
+            value = (value or '').strip()
+            return expand_shorthand(value) or value
+        return live_source(value, kind)
+
+    resolved = endpoint(source, camera_type)
     for saved in get_all_cameras():
         if saved[0] == camera_id:
             continue
         if saved[1] == name:
             return 'Camera name already exists'
+        if saved[3] != camera_type:
+            continue
         try:
-            saved_source = live_source(saved[2], saved[3])
+            saved_source = endpoint(saved[2], saved[3])
         except ValueError:
             continue
         if saved_source == resolved:

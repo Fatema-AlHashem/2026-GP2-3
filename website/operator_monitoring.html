@@ -6,9 +6,12 @@
 
 [hidden] { display: none !important; }
 
+/* Every camera gets the same 16:9 video area whatever its source resolution or shape, so cards at the same
+   position in the grid have the same size. The frame is fitted inside it (black bars, never stretched or cropped). */
 .camera-wrapper{
     position:relative;
     width:100%;
+    aspect-ratio:16/9;
     background:#000;
     border-radius:16px;
     overflow:hidden;
@@ -23,13 +26,8 @@
 }
 
 @media(max-width:767px){
- .property_dashboard_navbar{padding:8px;margin-bottom:12px}
- .dash_user_avater{display:flex;align-items:center;gap:8px;text-align:left;margin:0;padding:4px 8px}
- .dash_user_avater h4{margin:0}.dash_user_avater span{font-size:.8rem}
- .dash_user_menues ul{display:flex;flex-wrap:wrap;gap:2px}
- .dash_user_menues ul li{width:auto;padding:0}
- .dash_user_menues ul li a{padding:.4rem .55rem;font-size:.85rem}
  .dashboard_property,.camera-panel{padding:12px}
+ .camera-head,.replay-row,.replay-actions{flex-wrap:wrap}
 }
 
 .camera-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
@@ -37,13 +35,15 @@
 .camera-title h5{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .camera-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* The canvas keeps the frame's own proportions (ROI drawing maps pointer positions to frame pixels);
-   before the first frame it is a 16:9 placeholder. */
+/* The canvas holds the frame at its own pixel size and is fitted into the 16:9 area (object-fit: contain);
+   ROI drawing maps pointer positions to the fitted frame, not to the bars. Before the first frame it is 16:9. */
 .camera-canvas{
     width:100%;
-    height:auto;
+    height:100%;
+    object-fit:contain;
     display:block;
     cursor:crosshair;
+    touch-action:none;
 }
 
 .camera-overlay{
@@ -118,7 +118,8 @@
     cursor:pointer;
     margin:0;
 }
-.mp4-btn input{display:none}
+.mp4-btn{position:relative}
+.mp4-btn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .mp4-btn:focus-within{outline:2px solid #35507a;outline-offset:2px}
 
 /* Identity strip below live video: the same rows and colours as the in-video legend of an MP4. */
@@ -906,10 +907,16 @@ setInterval(() => {
 }, 5000);
 
 function getCanvasPoint(instance, event){
+    // The frame is fitted inside the fixed 16:9 video area (object-fit: contain), so a 4:3 or portrait source has
+    // black bars: map the pointer to the frame itself, as the server maps the 480x270 grid back to frame pixels.
     const rect = instance.canvas.getBoundingClientRect();
+    const w = instance.canvas.width, h = instance.canvas.height;
+    const scale = Math.min(rect.width / w, rect.height / h) || 1;
+    const shownW = w * scale, shownH = h * scale;
+    const left = rect.left + (rect.width - shownW) / 2, top = rect.top + (rect.height - shownH) / 2;
     return {
-        x: (event.clientX - rect.left) * (instance.canvas.width / rect.width),
-        y: (event.clientY - rect.top) * (instance.canvas.height / rect.height)
+        x: Math.max(0, Math.min(1, (event.clientX - left) / shownW)) * w,
+        y: Math.max(0, Math.min(1, (event.clientY - top) / shownH)) * h
     };
 }
 function canvasRoi(instance) {
@@ -927,17 +934,18 @@ function settingUp(cameraId) {
 Object.values(cameraInstances).forEach(instance => {
     const cameraId = instance.id;
 
-    instance.canvas.addEventListener("mousedown", (e) => {
-        if(!instance.playing && !settingUp(cameraId))
+    instance.canvas.addEventListener("pointerdown", (e) => {
+        if (!e.isPrimary || e.button !== 0 || (!instance.playing && !settingUp(cameraId)))
             return;
+        instance.canvas.setPointerCapture(e.pointerId);
         instance.drawing = true;
         const point = getCanvasPoint(instance, e);
         instance.startX = instance.endX = point.x;
         instance.startY = instance.endY = point.y;
     });
 
-    instance.canvas.addEventListener("mousemove", (e) => {
-        if(!instance.drawing)
+    instance.canvas.addEventListener("pointermove", (e) => {
+        if(!e.isPrimary || !instance.drawing)
             return;
         const point = getCanvasPoint(instance, e);
         instance.endX = point.x;
@@ -948,8 +956,8 @@ Object.values(cameraInstances).forEach(instance => {
         }
     });
 
-    instance.canvas.addEventListener("mouseup", (e) => {
-        if(!instance.drawing)
+    instance.canvas.addEventListener("pointerup", (e) => {
+        if(!e.isPrimary || !instance.drawing)
             return;
         instance.drawing = false;
         const point = getCanvasPoint(instance, e);
@@ -980,7 +988,7 @@ Object.values(cameraInstances).forEach(instance => {
         });
     });
 
-    instance.canvas.addEventListener("mouseleave", () => {
+    instance.canvas.addEventListener("lostpointercapture", () => {
         if(!instance.drawing)
             return;
         instance.drawing = false;

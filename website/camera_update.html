@@ -58,15 +58,15 @@
         </div>
 
         <div class="form-group mb-3">
-    <label>Source</label>
+    <label for="source" id="cameraSourceLabel">Source</label>
 
     <input
             name="source"
-            id="source"
+            id="source" aria-describedby="sourceHint"
             type="text"
             class="form-control"
             value="{{ camera_display(camera[2]) }}"
-            placeholder="192.168.1.5:8080 or 0"
+            placeholder="camera-name:8080/video"
             required>
         {% if browser_cameras %}
         <select name="source" id="sourceDevice" class="form-control" style="display:none" disabled required>
@@ -78,7 +78,7 @@
         {% endif %}
 
         <small id="sourceHint" class="text-muted">
-            IP format: 192.168.1.5:8080
+            Enter this camera's IP or hostname, port and stream path. For a remote camera, use its reachable Tailscale address. The Eyecept website has a separate address.
         </small>
         
     </div>
@@ -137,13 +137,15 @@ const sourceHint = document.getElementById("sourceHint");
 // Hosted server: a USB camera is chosen by name from this computer's cameras (no index, no preview).
 const deviceSelect = document.getElementById("sourceDevice");
 const sourceLabel = document.getElementById("sourceLabel");
+const ipHint = sourceHint.textContent.trim();
 function updateSourceHint() {
     const usb = cameraType.value === "usb";
-    sourceInput.placeholder = usb ? "0" : "192.168.1.5:8080";
+    sourceInput.placeholder = usb ? "0" : "camera-name:8080/video";
     sourceHint.textContent = usb ? "USB device index, for example 0 or 1"
-        : "IP Webcam address and port, or a full HTTP(S) or RTSP stream URL";
+        : "Full HTTP(S) and RTSP URLs are supported. " + ipHint;
     if (!deviceSelect) return;
     const listed = usb;
+    document.getElementById("cameraSourceLabel").htmlFor = listed ? "sourceDevice" : "source";
     sourceInput.style.display = listed ? "none" : "";
     sourceInput.disabled = listed;
     deviceSelect.style.display = listed ? "" : "none";

@@ -1,3 +1,11 @@
+{% if is_login %}
+<header class="dashboard-header">
+    <a class="dashboard-brand" href="/" aria-label="Eyecept home"><img src="/assets/img/logo.png" alt=""></a>
+    <a class="dashboard-profile" href="/update_profile" aria-label="Update profile" title="Update profile">
+        <i class="fa fa-user" aria-hidden="true"></i>
+    </a>
+</header>
+{% else %}
 <div class="header header-light">
     <div class="container-fluid">
         <nav id="navigation" class="navigation navigation-landscape">
@@ -18,15 +26,7 @@
                         </li>
                         {% endif %}
 
-                        {% if is_login %}
-                        <li>
-                            <div class="btn-group">
-                                <a href="/" class="btn btn-order-by-filt">
-                                    <i class="fa fa-user hicon3"></i>
-                                </a>
-                            </div>
-                        </li>
-                        {% endif %}
+
 
                     </ul>
                 </div>
@@ -46,4 +46,4 @@
     </div>
 </div>
 
-<div class="clearfix"></div>
+<div class="clearfix"></div>{% endif %}

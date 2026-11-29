@@ -95,11 +95,12 @@
         }
 
         // Tell the server at once that this camera stopped, so Monitoring shows it Offline within seconds (PBI-15)
-        // instead of waiting for frames to time out. Frames arriving again clear it.
+        // instead of waiting for frames to time out. Frames captured after this report clear it; a frame captured
+        // earlier but still uploading does not (same clock as X-Frame-Time on frames).
         reportStopped() {
             fetch(`/browser_camera/${this.camera.link}/frame`, {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                headers: {'X-Eyecept-Camera': '1', 'X-Eyecept-Camera-State': 'stopped'},
+                headers: {'X-Eyecept-Camera': '1', 'X-Eyecept-Camera-State': 'stopped', 'X-Frame-Time': String(Date.now())},
             }).catch(() => {});
         }
 
