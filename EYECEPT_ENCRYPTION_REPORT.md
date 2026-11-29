@@ -342,4 +342,6 @@ backups and journals), `/home/ubuntu/eyecept-scripts/run_hosted_check.sh`, `run_
 
 ## 17. GitHub
 
-Repository branch `final-submission`. Commit: see the line below (added after the commit was created).
+Repository branch `final-submission`. Implementation commit: **`f9484707dd7f100c7cfeba6d406bf90ba00940bd`**
+(pushed 2026-11-29; parent `f8c1043`). This line was added in the follow-up commit that records the hash. The
+`main` branch was not changed.
