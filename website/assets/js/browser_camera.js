@@ -79,15 +79,26 @@
                 this.stream = await this.open();
                 if (this.stopped) return;
                 const track = this.stream.getVideoTracks()[0];
-                track.addEventListener('ended', () => this.stop());
+                // 'ended' = the camera was unplugged or taken away by the system (never fired by our own stop()).
+                track.addEventListener('ended', () => { this.reportStopped(); this.stop(); });
                 if (window.MediaStreamTrackProcessor) await this.pumpFrames(track);
                 else await this.pumpVideo();
             } catch (error) {
                 failedAt.set(this.camera.link, Date.now());
                 console.warn('Eyecept camera could not be opened:', error.name || error);
+                this.reportStopped();
             } finally {
                 this.stop();
             }
+        }
+
+        // Tell the server at once that this camera stopped, so Monitoring shows it Offline within seconds (PBI-15)
+        // instead of waiting for frames to time out. Frames arriving again clear it.
+        reportStopped() {
+            fetch(`/browser_camera/${this.camera.link}/frame`, {
+                method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                headers: {'X-Eyecept-Camera': '1', 'X-Eyecept-Camera-State': 'stopped'},
+            }).catch(() => {});
         }
 
         // Chrome and Edge: frames arrive as the camera delivers them, also while this tab is in the background.

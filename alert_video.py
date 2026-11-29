@@ -48,6 +48,18 @@ def has_h264_encoder(executable):
     return result.returncode == 0 and any('libx264' in line.split() for line in result.stdout.splitlines())
 
 
+def warm_up():
+    """Do the first alert's one-time checks in advance (FFmpeg's encoder list, the media keyring), so the first alert
+    after a restart is not delayed by them (PBI-14). Runs in a background thread; failures are left to the alert."""
+    try:
+        encoder = shutil.which('ffmpeg')
+        if encoder:
+            has_h264_encoder(encoder)
+        media_crypto.encrypting()
+    except Exception:  # noqa: BLE001 - the alert itself reports a missing encoder or key
+        logger.debug('Alert evidence warm-up skipped', exc_info=True)
+
+
 class AlertClipWriter:
     """Encode annotated frames once and publish the file only after finalization.
 

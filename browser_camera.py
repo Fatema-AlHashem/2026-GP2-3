@@ -175,6 +175,10 @@ def frame(link):
         if not row or not hmac.compare_digest(row[0], _digest(token)):
             abort(404)
         camera = _camera_of(conn, link)
+    if request.headers.get('X-Eyecept-Camera-State') == 'stopped':
+        # The linked browser's camera ended (unplugged) or could not be opened: shown Offline at once (PBI-15).
+        browser_frames.report_device_lost(link)
+        return {'want': False}
     if not camera or camera[2] != 1 or not browser_frames.wanted(link):
         browser_frames.touch(link)
         return {'want': False}

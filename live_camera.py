@@ -45,7 +45,11 @@ READ_TIMEOUT_MS = int(_setting('EYECEPT_CAMERA_READ_TIMEOUT_MS', 4000, 1000, 300
 # Connection health as the interface reports it.
 SLOW_AFTER = 2.5          # seconds without a new frame while the connection is open: 'slow'
 STALE_AFTER = 6.0         # ... longer: the picture is out of date (a read timeout is about to reconnect)
-OFFLINE_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_AFTER', 20, 5, 600)  # an outage this long is reported 'offline'
+OFFLINE_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_AFTER', 20, 5, 600)  # an outage this long is logged and recorded
+# The interface shows a lost connection as 'offline' (PBI-15) as soon as a reconnection attempt fails (the camera refuses
+# or is unreachable), or once the outage lasts this long. A dropped connection that reopens within it stays
+# 'reconnecting', so a temporary hiccup is never shown as Offline. Late frames on an open connection are 'slow'.
+OFFLINE_DISPLAY_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_DISPLAY_S', 1.0, 0.0, 30)
 FROZEN_AFTER = 8.0        # identical decoded pictures for this long: the camera app is sending a frozen picture
 RECONNECT_DELAYS = (0.5, 1.0, 2.0, 3.0, 5.0)  # between reconnection attempts; the last one repeats
 
@@ -301,6 +305,7 @@ class BrowserFrames:
         self.lock = threading.Lock()
         self.captures = {}
         self.seen = {}
+        self.lost = set()   # links whose browser reported its camera ended (unplugged) or unavailable
 
     def open(self, link):
         with self.lock:
@@ -328,9 +333,21 @@ class BrowserFrames:
         with self.lock:
             return time.monotonic() - self.seen.get(link, -1e9) < 10
 
+    def report_device_lost(self, link):
+        """The registered browser says its camera stopped (unplugged, or it could not be opened): Offline at once,
+        until frames arrive again (PBI-15)."""
+        with self.lock:
+            self.seen[link] = time.monotonic()
+            self.lost.add(link)
+
+    def device_lost(self, link):
+        with self.lock:
+            return link in self.lost
+
     def push(self, link, frame_time, frame):
         with self.lock:
             self.seen[link] = time.monotonic()
+            self.lost.discard(link)
             capture = self.captures.get(link)
         if capture is None:
             return False
@@ -409,6 +426,8 @@ class LiveCapture:
         self.sequence = 0
         self.capture = None
         self.lost_since = None        # start of the current outage (monotonic); None while connected
+        self.outage_failed = False    # a reconnection attempt in this outage failed (refused or unreachable)
+        self.outage_voluntary = False  # this outage is Eyecept's own reconnect after a frozen picture
         self.reported_offline = False
         self.reconnects = 0
         self.interval = None          # smoothed seconds between frames
@@ -443,11 +462,12 @@ class LiveCapture:
                 return True
         return False
 
-    def _outage(self):
+    def _outage(self, failed=False, voluntary=False):
         now = time.monotonic()
         with self.condition:
             if self.lost_since is None:
-                self.lost_since = now
+                self.lost_since, self.outage_voluntary = now, voluntary
+            self.outage_failed |= failed
             report = now - self.lost_since >= OFFLINE_AFTER and not self.reported_offline
             if report:
                 self.reported_offline = True
@@ -469,7 +489,7 @@ class LiveCapture:
                     capture = None
                     if browser:
                         break  # monitoring stopped, or another worker took over this browser camera
-                    self._outage()
+                    self._outage(failed=True)
                     if self.stopping.wait(RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]):
                         break
                     attempt += 1
@@ -480,10 +500,12 @@ class LiveCapture:
                     if outage is not None:
                         self.reconnects += 1
                     self.lost_since, self.reported_offline, self.interval = None, False, None
+                    self.outage_failed = self.outage_voluntary = False
                 if outage is not None:
                     log.info('Camera %s reconnected after %.1f s', self.camera_id, outage)
                 next_health_report = 0
                 previous = None
+                frozen_retry = False
                 while frame is not None and not self.stopping.is_set():
                     captured_at = time.monotonic()
                     with self.condition:
@@ -499,6 +521,7 @@ class LiveCapture:
                         next_health_report = captured_at + 10
                     if not browser and self._check_frozen(frame, captured_at):
                         log.warning('Camera %s sends a frozen picture; reconnecting once', self.camera_id)
+                        frozen_retry = True
                         break
                     started = time.perf_counter()
                     frame = _read_frame(capture)
@@ -506,7 +529,7 @@ class LiveCapture:
                     break
                 released, capture = capture, None
                 released.release()  # the stalled connection is closed before the camera is opened again
-                self._outage()
+                self._outage(voluntary=frozen_retry)
                 if time.monotonic() - connected_at < 2.0:
                     # A camera that drops every connection at once is not hammered with new connections.
                     if self.stopping.wait(RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]):
@@ -547,21 +570,26 @@ class LiveCapture:
 
     def status(self):
         """'online', 'slow' (frames arrive late or rarely), 'frozen' (the camera repeats one picture),
-        'reconnecting' (a temporary interruption is being recovered), 'offline' (unreachable for OFFLINE_AFTER
-        seconds, still retrying, or stopped) or 'checking' (the first connection is being opened)."""
+        'reconnecting' (a dropped connection is being reopened), 'offline' (the connection is lost: a reconnection
+        attempt failed or the outage lasted OFFLINE_DISPLAY_AFTER; a browser camera that reported its device lost or
+        stopped checking in; still retrying), or 'checking' (the first connection is being opened)."""
         with self.condition:
             if self.ended or self.stopping.is_set():
                 return 'offline'
             now = time.monotonic()
             if isinstance(self.source, BrowserSource):
-                if not browser_frames.connected(self.source.link):
+                if not browser_frames.connected(self.source.link) or browser_frames.device_lost(self.source.link):
                     return 'offline'
                 if self.latest is None:
                     return 'checking'
                 age = now - self.latest[2]
                 return 'online' if age < SLOW_AFTER else 'slow' if age < STALE_AFTER else 'reconnecting'
             if self.lost_since is not None:
-                return 'offline' if now - self.lost_since >= OFFLINE_AFTER else 'reconnecting'
+                lost_for = now - self.lost_since
+                if self.outage_failed or lost_for >= OFFLINE_AFTER or (
+                        not self.outage_voluntary and lost_for >= OFFLINE_DISPLAY_AFTER):
+                    return 'offline'
+                return 'reconnecting'
             if self.latest is None:
                 return 'checking'
             age = now - self.latest[2]

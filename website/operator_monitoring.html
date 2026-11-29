@@ -889,7 +889,8 @@ function checkAllCameraStatuses(){
     });
 }
 
-setInterval(checkAllCameraStatuses, 5000);
+// Every second (PBI-15: Offline within 3 s). One small JSON request per camera card; it never opens a camera.
+setInterval(checkAllCameraStatuses, 1000);
 
 // A live stream that delivers no bytes at all (not even the server's 5-second heartbeat) for 20 seconds was dropped
 // somewhere on the way (proxy, tunnel, Wi-Fi): open it again instead of showing a frozen picture.
@@ -1176,7 +1177,7 @@ async function checkAlerts() {
     } finally { fetchingAlerts = false; }
 }
 checkAlerts();
-setInterval(checkAlerts, 2000);
+setInterval(checkAlerts, 1000);   // PBI-14: alerts on the dashboard within 3 s (one indexed query per second)
 
 // Level 3 only: what happened to the SMS for the Field Security Officers (queued, sent, delivered or failed).
 let smsWatch = null;

@@ -18,7 +18,7 @@ from pipeline_runtime import (SourceFrame, VideoTimestampClock, MediaPipeTimesta
                               PresentationWriter, LiveEquivalentPacer, LIVE_MAX_GAP_SECONDS)
 from live_stream_hub import LiveStreamHub
 from live_camera import LiveCapture
-from alert_video import AlertClipWriter, SealedVideoWriter
+from alert_video import AlertClipWriter, SealedVideoWriter, warm_up as alert_video_warm_up
 import media_crypto
 from threat_levels import ThreatLedger, BehaviourEvents, DepartureEvidence, DepartureRule, attention_heads, eligible_head_track, visible_edges, LEVEL_NAMES, NOTIFY_US, WATCH_MATCH_SIMILARITY, WATCH_CONFIRMATIONS
 # Person-level association and per-person behaviour state (added 2026-11-18).
@@ -2223,6 +2223,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
     live_capture = None
     if not replay_mode and frame_source is None:
         live_capture = LiveCapture(source, camera_id, debug_config.get('report_live_health', lambda status: None))
+        threading.Thread(target=alert_video_warm_up, name='alert-evidence-warm-up', daemon=True).start()
 
         def close_live_capture():
             live_capture.close()
@@ -5163,11 +5164,10 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     else:
                         writer = AlertClipWriter(clip_file, fps_out, (w, h))
                     if writer.isOpened():
-                        for buffered in frame_buffer:
-                            writer.write(buffered)
                         active_evidence.append({'writer': writer, 'remaining': int(fps_out*5), 'path': clip_file})
                     else:
                         writer.release()
+                        writer = None
                         roi_clip = ''
                     duration = roi_machine.timer if roi_machine else ledger.summary(subject)['attention_seconds']
                     interaction = roi_machine.interaction_number if roi_machine else None
@@ -5177,6 +5177,12 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     alert_id = publish_hand_alert(replay_mode, level=level, threat_level=threat_level,
                         snapshot_path=snapshot_file, clip_path=roi_clip, reason=alert_reason,
                         camera_id=camera_id)
+                    if writer is not None:
+                        # PBI-14: the pre-event frames are encoded only after the alert is stored and queued, because
+                        # encoding them takes 0.2-1.4 s (480x360-1080p). They still come first in the clip, before
+                        # this frame's own write below, and the clip is finished 5 s later as before.
+                        for buffered in frame_buffer:
+                            writer.write(buffered)
                     if behaviour_layer is not None:
                         # The alert (and SMS) above is already complete. This only queues the advisory
                         # behavioural record for the background worker; it never blocks or alters the alert.
