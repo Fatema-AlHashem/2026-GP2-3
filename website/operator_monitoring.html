@@ -141,6 +141,16 @@
     margin-top: 40px;
 }
 
+.monitor-notice {
+    margin:0 0 1rem; border:1px solid #dec898; border-left:4px solid #ba882b;
+    border-radius:10px; background:#fff8e9; color:#634b21;
+}
+.monitor-notice[data-level="3"] { border-color:#dfa3a5; border-left:6px solid #b9323b; background:#fff0f0; color:#83212b; }
+.monitor-notice .notice-body { flex:1; min-width:0; padding:12px 16px; overflow-wrap:anywhere; }
+.monitor-notice h3 { color:inherit; font-size:1.05rem; margin:0 0 .25rem; }
+.monitor-notice p { color:inherit; margin:0 0 .35rem; }
+.monitor-notice .notice-dismiss { min-height:40px; padding:4px 20px; border:1px solid currentColor; color:inherit; background:transparent; border-radius:8px; }
+.monitor-notice .ba-tip { position:static; }
 </style>
 
 <div class="row">
@@ -148,6 +158,15 @@
         <div class="dashboard_property">
 
             <h4 class="mb-3">Live Monitoring</h4>
+
+            <section id="alertModal" class="monitor-notice" aria-labelledby="alertTitle" style="display:none">
+                <div class="notice-body">
+                    <h3 id="alertTitle"></h3>
+                    <p id="alertText"></p>
+                    <p id="alertSms" style="display:none"></p>
+                    <button class="notice-dismiss" type="button" onclick="closeAlert()">OK</button>
+                </div>
+            </section>
 
             {% if cameras %}
 
@@ -1164,14 +1183,21 @@ async function checkAlerts() {
     try {
         if (lastAlertId === null) {
             const initial = await (await fetch('/latest_alert')).json();
-            lastAlertId = initial.id || 0;
+            if (initial.status === 'ok' || initial.status === 'empty') lastAlertId = initial.id || 0;
         } else {
             const result = await (await fetch('/latest_alert?after=' + lastAlertId)).json();
             for (const alert of result.alerts || []) {
+                if (alert.id <= lastAlertId) continue;
                 lastAlertId = alert.id;
                 pendingWarnings.push(alert);
             }
-            nextWarning();
+            const notice = document.getElementById('alertModal');
+            const highIndex = pendingWarnings.findIndex(item => Number(item.level) === 3);
+            if (highIndex >= 0 && notice.style.display === 'flex' && notice.dataset.level === '2') {
+                showAlert(pendingWarnings.splice(highIndex, 1)[0]);
+            } else {
+                nextWarning();
+            }
         }
     } finally { fetchingAlerts = false; }
 }
@@ -1203,6 +1229,7 @@ function watchSms(alertId) {
             const response = await fetch(`/sms_status/${alertId}`, {cache: 'no-store'});
             if (response.ok) {
                 const s = await response.json();
+                if (document.getElementById('alertModal').dataset.eventId !== String(alertId)) return;
                 line.innerText = smsText(s);
                 line.style.display = "block";
                 const settled = !s.enabled || !s.recipients || Object.keys(s.counts || {}).every(k =>
@@ -1216,13 +1243,19 @@ function watchSms(alertId) {
 }
 
 function showAlert(data){
-    document.getElementById("alertModal").style.display = "flex";
+    const notice = document.getElementById('alertModal');
+    const high = Number(data.level) === 3;
+    notice.dataset.level = data.level;
+    notice.dataset.eventId = data.id;
+    notice.setAttribute('role', high ? 'alert' : 'status');
+    notice.style.display = 'flex';
     document.getElementById("alertTitle").innerText =
-    (Number(data.level) === 2 ? "Level 2 — Notify" : Number(data.level) === 3 ? "Level 3 — Alarm" : data.threat_level + " Threat Detected");
+    high ? "High alert · Level 3 Alarm" : "Medium alert · Level 2 Notify";
     document.getElementById("alertText").innerText = data.reason;
     clearTimeout(smsWatch);
     document.getElementById("alertSms").style.display = "none";
-    if (Number(data.level) === 3 && data.id) watchSms(data.id);
+    if (!high) return;
+    if (data.id && !(data.reason || '').includes(' [MP4 replay at ')) watchSms(data.id);
     let sound = document.getElementById("alertSound");
     sound.pause();
     sound.currentTime = 0;
@@ -1233,7 +1266,10 @@ function showAlert(data){
 }
 
 function closeAlert(){
-    document.getElementById("alertModal").style.display = "none";
+    clearTimeout(smsWatch);
+    const notice = document.getElementById('alertModal');
+    delete notice.dataset.eventId;
+    notice.style.display = 'none';
     nextWarning();
 }
 
@@ -1283,90 +1319,6 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 
-
-<div id="alertModal"
-     style="
-     display:none;
-     position:fixed;
-     inset:0;
-     background:rgba(0,0,0,.65);
-     z-index:99999;
-     align-items:center;
-     justify-content:center;
-     ">
-
-    <div style="
-        width:420px;
-        background:#fff;
-        border-radius:18px;
-        padding:25px;
-        text-align:center;
-    ">
-
-        <div style="
-            width:90px;
-            height:90px;
-            background:#ffefef;
-            color:#ff3b30;
-            border-radius:50%;
-            margin:auto;
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            font-size:40px;
-        ">
-
-            <i class="fas fa-exclamation-triangle"></i>
-
-        </div>
-
-        <h3
-            id="alertTitle"
-            style="margin-top:20px;">
-
-            Threat Detected
-
-        </h3>
-
-        <p
-            id="alertText"
-            style="
-            color:#666;
-            margin-top:10px;
-            ">
-
-        </p>
-
-        <p
-            id="alertSms"
-            style="
-            display:none;
-            color:#888;
-            font-size:13px;
-            margin-top:6px;
-            ">
-        </p>
-
-        <button
-            onclick="closeAlert()"
-            style="
-            margin-top:20px;
-            width:100%;
-            border:none;
-            background:#35507a;
-            color:#fff;
-            height:50px;
-            border-radius:12px;
-            font-size:16px;
-            ">
-
-            OK
-
-        </button>
-
-    </div>
-
-</div>
 
 <audio
     id="alertSound"

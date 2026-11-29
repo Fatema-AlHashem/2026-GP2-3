@@ -217,12 +217,14 @@ ENABLE_HAND_ALERTS = True
 # Preserve the installation's default opt-out. The Android gateway is only used by live Level 3.
 ENABLE_SMS_ALERTS = os.getenv('EYECEPT_SMS_ENABLED', '0').lower() in ('1', 'true', 'yes', 'on')
 
-def publish_hand_alert(replay_mode, **alert):
-    """Replay decisions are logged locally and never enter operational alerts."""
-    if not replay_mode and ENABLE_HAND_ALERTS:
+def publish_hand_alert(replay_mode, *, monitoring_replay=False, **alert):
+    """Only Monitoring uploads create replay alerts. SMS is reserved for live alarms."""
+    if ENABLE_HAND_ALERTS and (not replay_mode or monitoring_replay):
         if alert.get('level') not in (2, 3):
             return None
         alert_id = create_alert(**alert)
+        if replay_mode:
+            return alert_id
         if alert_id is not None and alert['level'] == 3 and ENABLE_SMS_ALERTS:
             # The local alert has already been delivered. The SMS goes out from a background sender (one message
             # per officer per alert, bounded retries), so a slow or unreachable gateway never pauses this camera.
@@ -2198,6 +2200,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
         raise ValueError(f'Unsupported ReID mode: {reid_mode}')
     departure_rule = DepartureRule.from_settings(debug_config)
     replay_mode = bool(debug_config['video'])
+    monitoring_replay = replay_mode and debug_config.get('monitoring_replay_alerts') is True
     state = get_camera_state(camera_id, replay=replay_mode,
                              session_id=debug_config.get('session_id'))
     with camera_states_lock:
@@ -5146,7 +5149,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     subject_label = PersonBehaviour.label(subject)
                     evidence = roi_machine.best_frame if roi_machine and roi_machine.best_frame is not None else frame
                     stamp = f'{camera_id}_{run_token}_{frame_counter}_{level}_{subject}'
-                    if replay_mode:
+                    if replay_mode and not monitoring_replay:
                         evidence_dir = os.path.join(ab_log_dir, 'replay_evidence')
                         os.makedirs(evidence_dir, exist_ok=True)
                         snapshot_file = os.path.join(evidence_dir, f'roi_{stamp}.jpg')
@@ -5160,7 +5163,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     roi_clip = clip_file
                     # Live-equivalent replay buffers analysed frames spaced like live ones; use live's clip rate.
                     fps_out = source_fps if replay_mode and not live_equivalent_replay else 15.0
-                    if replay_mode:
+                    if replay_mode and not monitoring_replay:
                         writer = SealedVideoWriter(clip_file, cv2.VideoWriter_fourcc(*'mp4v'), fps_out, (w, h))
                     else:
                         writer = AlertClipWriter(clip_file, fps_out, (w, h))
@@ -5175,7 +5178,10 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                     alert_reason = (f'{subject_label} - Level 3 Alarm: hand entered protected ROI'
                                     if level == 3 else
                                     f'{subject_label} - Level 2 Notify: {duration:.1f}s cumulative ROI attention after Watch')
-                    alert_id = publish_hand_alert(replay_mode, level=level, threat_level=threat_level,
+                    if monitoring_replay:
+                        alert_reason += f' [MP4 replay at {source_frame.timestamp:.2f} s]'
+                    alert_id = publish_hand_alert(replay_mode, monitoring_replay=monitoring_replay,
+                        level=level, threat_level=threat_level,
                         snapshot_path=snapshot_file, clip_path=roi_clip, reason=alert_reason,
                         camera_id=camera_id)
                     if writer is not None:

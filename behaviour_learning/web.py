@@ -159,13 +159,15 @@ def feedback():
         return jsonify(status='fail', error='unknown feedback'), 400
     from website.session import get_user_id
     try:
-        store.add_feedback(alert_id, label, get_user_id(), data.get('error_reason'), source='live')
+        record = store.assessments([alert_id]).get(alert_id) or {}
+        replay = ' [MP4 replay at ' in (record.get('alert_reason') or '')
+        store.add_feedback(alert_id, label, get_user_id(), data.get('error_reason'), source='replay' if replay else 'live')
     except LookupError:
         return jsonify(status='fail', error='alert not found'), 404
     service = get_service()
-    level = (store.assessments([alert_id]).get(alert_id) or {}).get('alert_level')
+    level = record.get('alert_level')
     withdrawn = False
-    if level in (2, 3):
+    if not replay and level in (2, 3):
         withdrawn = service.revalidate(level, 'live')      # synchronous: no prediction from a model with a stale label
         service.submit(service.maybe_retrain, level, 'live')
     return jsonify(status='ok', item=_items([alert_id]).get(str(alert_id)), model_withdrawn=withdrawn)
