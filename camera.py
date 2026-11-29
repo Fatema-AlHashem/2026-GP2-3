@@ -2743,6 +2743,11 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
     annotated_frame_count = 0
     annotated_writer_attempted = False
     if replay_mode:
+        source_fps = cap.get(cv2.CAP_PROP_FPS)
+        if not (source_fps and math.isfinite(source_fps) and 1 <= source_fps <= 240):
+            source_fps = 30.0
+            print('[HAND VIDEO] Invalid input FPS; using fallback 30 FPS', flush=True)
+    if replay_mode and debug_config.get('save_processed_mp4', True):
         output_dir = os.path.join(ab_log_dir, 'annotated_videos')
         # <source>__<hand model>__<ReID mode>__EstimatedHandsON|OFF__RunNN.mp4 / .jsonl
         # (the source part is shortened only if the full path would exceed Windows' limit)
@@ -2756,10 +2761,6 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
         recording_callback = debug_config.get('recording_callback')
         if recording_callback:
             recording_callback(annotated_path, annotated_metadata_path)
-        source_fps = cap.get(cv2.CAP_PROP_FPS)
-        if not (source_fps and math.isfinite(source_fps) and 1 <= source_fps <= 240):
-            source_fps = 30.0
-            print('[HAND VIDEO] Invalid input FPS; using fallback 30 FPS', flush=True)
 
     if replay_mode and live_equivalent_replay:
         # Analysed frames are spaced exactly as in live mode, so live's gap tolerance applies unchanged.
@@ -5336,7 +5337,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
             metadata = normalize_metadata(metadata)
             if debug_config.get('batch_metadata'):
                 metadata['batch'] = debug_config['batch_metadata']
-            if replay_mode and not annotated_writer_attempted:
+            if annotated_path is not None and not annotated_writer_attempted:
                 annotated_writer_attempted = True
                 try:
                     annotated_writer = PresentationWriter(annotated_path, float(source_fps), (w, h))
@@ -5522,7 +5523,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
 
     finally:
         behaviour_events.close()
-        if replay_mode and not annotated_writer_attempted:
+        if annotated_path is not None and not annotated_writer_attempted:
             remove_empty(annotated_path)
             remove_empty(annotated_metadata_path)
         for evidence_item in active_evidence:

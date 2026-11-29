@@ -172,3 +172,12 @@ DOC/, AUTHORS            project reports and team (from the earlier sprints)
 ```
 
 Team: `<TEAM_MEMBERS>` · `<UNIVERSITY / DEPARTMENT / YEAR>`. Third-party models (Ultralytics YOLO, OSNet/torchreid, DirectMHP, PINTO WholeBody, MediaPipe) keep their own licences.
+
+## Monitoring MP4 recordings
+
+Uploading a video and drawing its protected area starts replay processing. Eyecept saves the displayed annotations to an H.264 MP4 using the source frame timestamps. A JSON Lines file stores one measurement record per processed frame. Stopping a replay finalizes the frames processed so far. The source upload stays separate. Each replay receives a unique run number.
+
+- Annotated video: `debug_reports/annotated_videos/videos/new/` under the application directory.
+- Per-frame measurements: `debug_reports/annotated_videos/metadata/new/`, with the same filename stem and a `.jsonl` extension.
+
+On Windows edit `SAVE_PROCESSED_MP4` in `run_project.bat`. On Linux set `SAVE_PROCESSED_MP4=1` (enabled, the default) or `SAVE_PROCESSED_MP4=0` in the service environment. On the hosted installations use `/srv/eyecept/config/eyecept.env` for production and `/srv/eyecept/config/eyecept-t2.env` for diagnostics, then restart the corresponding service when idle. This setting applies only to individual Monitoring MP4 uploads.

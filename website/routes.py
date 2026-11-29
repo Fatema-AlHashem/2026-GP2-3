@@ -872,6 +872,7 @@ def register_routes(app):
             if debug_config is None:
                 return 'Replay is not configured', 400
             owner = get_user_id()
+            debug_config['save_processed_mp4'] = os.getenv('SAVE_PROCESSED_MP4', '1') == '1'
             debug_config['recording_callback'] = lambda video, metadata: register_recording(video, camera_id, owner)
             stream = generate_frames(debug_config['video'], camera_id, debug_config_override=debug_config)
         else:

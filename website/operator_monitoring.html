@@ -6,8 +6,6 @@
 
 [hidden] { display: none !important; }
 
-/* Every camera gets the same 16:9 video area whatever its source resolution or shape, so cards at the same
-   position in the grid have the same size. The frame is fitted inside it (black bars, never stretched or cropped). */
 .camera-wrapper{
     position:relative;
     width:100%;
@@ -35,12 +33,10 @@
 .camera-title h5{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .camera-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* The canvas holds the frame at its own pixel size and is fitted into the 16:9 area (object-fit: contain);
-   ROI drawing maps pointer positions to the fitted frame, not to the bars. Before the first frame it is 16:9. */
 .camera-canvas{
     width:100%;
     height:100%;
-    object-fit:contain;
+    object-fit:fill;
     display:block;
     cursor:crosshair;
     touch-action:none;
@@ -907,16 +903,11 @@ setInterval(() => {
 }, 5000);
 
 function getCanvasPoint(instance, event){
-    // The frame is fitted inside the fixed 16:9 video area (object-fit: contain), so a 4:3 or portrait source has
-    // black bars: map the pointer to the frame itself, as the server maps the 480x270 grid back to frame pixels.
-    const rect = instance.canvas.getBoundingClientRect();
-    const w = instance.canvas.width, h = instance.canvas.height;
-    const scale = Math.min(rect.width / w, rect.height / h) || 1;
-    const shownW = w * scale, shownH = h * scale;
-    const left = rect.left + (rect.width - shownW) / 2, top = rect.top + (rect.height - shownH) / 2;
+    const canvas = instance.canvas;
+    const rect = canvas.getBoundingClientRect();
     return {
-        x: Math.max(0, Math.min(1, (event.clientX - left) / shownW)) * w,
-        y: Math.max(0, Math.min(1, (event.clientY - top) / shownH)) * h
+        x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * canvas.width,
+        y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) * canvas.height
     };
 }
 function canvasRoi(instance) {

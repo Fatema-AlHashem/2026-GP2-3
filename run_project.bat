@@ -2,6 +2,8 @@
 rem Eyecept local launcher (portable). Starts the server and opens the browser.
 rem Python is chosen automatically: .venv in this folder, then the "py" launcher (3.12), then "python".
 
+rem Save annotated Monitoring MP4 uploads and their frame measurements (1 = on, 0 = off).
+set "SAVE_PROCESSED_MP4=1"
 set "HEAD_MODEL=directmhp"
 set "DIRECTMHP_CONF=0.40"
 set "EYECEPT_SMS_ENABLED=0"
