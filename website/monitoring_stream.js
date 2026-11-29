@@ -45,3 +45,51 @@
   }
   root.EyeceptFrameParser = EyeceptFrameParser;
 })(globalThis);
+
+// Fetch recordings on demand so the download list adds no traffic while monitoring.
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const panel of document.querySelectorAll('.camera-panel[data-camera-id]')) {
+      const details = document.createElement('details');
+      details.className = 'saved-recordings mt-2 small';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Saved recordings';
+      const list = document.createElement('ul');
+      list.className = 'mt-2';
+      details.append(summary, list);
+      panel.append(details);
+
+      details.addEventListener('toggle', async () => {
+        if (!details.open) return;
+        list.textContent = 'Loading recordingsâ€¦';
+        try {
+          const response = await fetch('/hand_debug_results/' + encodeURIComponent(panel.dataset.cameraId), {cache: 'no-store'});
+          if (!response.ok) throw new Error('Recordings unavailable');
+          const {videos} = await response.json();
+          const items = [];
+          for (const video of videos) {
+            if (!video.bytes || !video.url) continue;
+            const item = document.createElement('li');
+            const name = document.createElement('span');
+            name.style.overflowWrap = 'anywhere';
+            name.textContent = video.filename;
+            item.append(name, document.createElement('br'));
+            for (const [label, url] of [['Download MP4', video.url], ['Download measurements (.jsonl)', video.metadata_url]]) {
+              if (!url) continue;
+              const link = document.createElement('a');
+              link.textContent = label;
+              link.href = url;
+              link.download = '';
+              item.append(link, document.createTextNode('  '));
+            }
+            items.push(item);
+          }
+          list.replaceChildren(...items);
+          if (!items.length) list.textContent = 'No saved recordings for this camera yet.';
+        } catch {
+          list.textContent = 'Could not load recordings. Close and reopen to retry.';
+        }
+      });
+    }
+  }, {once: true});
+}
