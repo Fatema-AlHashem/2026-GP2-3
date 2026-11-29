@@ -50,6 +50,7 @@ OFFLINE_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_AFTER', 20, 5, 600)  # an outag
 # or is unreachable), or once the outage lasts this long. A dropped connection that reopens within it stays
 # 'reconnecting', so a temporary hiccup is never shown as Offline. Late frames on an open connection are 'slow'.
 OFFLINE_DISPLAY_AFTER = _setting('EYECEPT_CAMERA_OFFLINE_DISPLAY_S', 1.0, 0.0, 30)
+BROWSER_SILENT_AFTER = 5.0   # a browser camera's computer that has not checked in for this long is 'offline' (was 10 s)
 FROZEN_AFTER = 8.0        # identical decoded pictures for this long: the camera app is sending a frozen picture
 RECONNECT_DELAYS = (0.5, 1.0, 2.0, 3.0, 5.0)  # between reconnection attempts; the last one repeats
 
@@ -329,9 +330,10 @@ class BrowserFrames:
             self.seen[link] = time.monotonic()
 
     def connected(self, link):
-        """The registered browser checked in during the last 10 seconds."""
+        """The registered browser checked in during the last BROWSER_SILENT_AFTER seconds (it checks in every second and
+        with every frame, so this is about 5 missed check-ins: the camera computer lost its connection or closed Eyecept)."""
         with self.lock:
-            return time.monotonic() - self.seen.get(link, -1e9) < 10
+            return time.monotonic() - self.seen.get(link, -1e9) < BROWSER_SILENT_AFTER
 
     def report_device_lost(self, link):
         """The registered browser says its camera stopped (unplugged, or it could not be opened): Offline at once,

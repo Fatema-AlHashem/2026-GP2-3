@@ -5,9 +5,11 @@
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
 
     const WIDTHS = [640, 960, 1280];
-    const MAX_FPS = 12;
+    const MAX_FPS = 10;   // about what the server analyses per camera; more frames would only cost upload bandwidth
     const IN_FLIGHT = 3;
-    const RETRY_AFTER_FAILURE_MS = 15000;
+    // A camera that could not be opened (e.g. unplugged) is tried again after 2 s, or at once when the system reports
+    // a camera change (plugged back in).
+    const RETRY_AFTER_FAILURE_MS = 2000;
 
     const videoInputs = async () =>
         (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
@@ -56,8 +58,8 @@
             this.inFlight = 0;
             this.width = 1;
             this.sent = 0;
-            this.lastSend = 0;
-            this.windowStart = performance.now();
+            this.nextSend = 0;
+            this.windowStart = 0;     // set by the first upload, so the webcam's opening time is not counted as slowness
             this.run();
         }
 
@@ -131,11 +133,20 @@
         }
 
         ready() {
-            return this.inFlight < IN_FLIGHT && performance.now() - this.lastSend >= 1000 / MAX_FPS;
+            // Paced to an AVERAGE of MAX_FPS. The former fixed minimum gap (83 ms for 12 fps) sent only every second
+            // frame of a 15 fps webcam (7.5 fps); this schedule sends 10 of every 15.
+            const now = performance.now();
+            if (this.inFlight >= IN_FLIGHT || now < this.nextSend) return false;
+            this.nextSend = Math.max(this.nextSend + 1000 / MAX_FPS, now - 1000 / MAX_FPS);
+            return true;
         }
 
         adapt() {
             // Fit the upload speed: smaller frames when fewer than 6 per second get through, larger above 10.
+            if (!this.windowStart) {
+                this.windowStart = performance.now();
+                return;
+            }
             const elapsed = performance.now() - this.windowStart;
             if (elapsed < 3000) return;
             const fps = this.sent * 1000 / elapsed;
@@ -147,7 +158,6 @@
 
         async send(source, sourceWidth, sourceHeight) {
             if (!sourceWidth || !sourceHeight) return;
-            this.lastSend = performance.now();
             this.adapt();
             const width = Math.min(WIDTHS[this.width], sourceWidth);
             const height = Math.round(sourceHeight * width / sourceWidth);
@@ -225,9 +235,16 @@
         } catch (e) {
             ticker = null;
         }
+        // The worker ticks every second; a camera being plugged in wakes the loop at once.
+        let wake = null;
+        navigator.mediaDevices.addEventListener?.('devicechange', () => {
+            failedAt.clear();
+            if (wake) wake();
+        });
         const tick = () => new Promise(resolve => {
+            wake = resolve;
             if (ticker) ticker.addEventListener('message', resolve, {once: true});
-            else setTimeout(resolve, 3000);
+            else setTimeout(resolve, 1000);
         });
         while (true) {
             await tick();
