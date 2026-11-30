@@ -135,6 +135,17 @@
 .replay-actions{display:flex;gap:12px;flex:none}
 .replay-actions .btn{font-size:.8rem;color:#35507a;text-decoration:none}
 
+/* MP4 set-up: small confirmation pill at the top edge of the first frame once a protected area is drawn. */
+.roi-confirm{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:5;display:flex;align-items:center;
+    gap:4px;max-width:calc(100% - 16px);padding:3px 4px 3px 10px;border-radius:999px;background:rgba(16,28,46,.8);
+    color:#fff;font-size:.72rem;line-height:1.2;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap}
+.roi-confirm-text{overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.roi-confirm button{border:0;border-radius:999px;padding:2px 10px;font-size:.72rem;font-weight:600;flex:none}
+.roi-confirm .roi-redraw{background:transparent;color:#cfe0f5}
+.roi-confirm .roi-redraw:hover{color:#fff}
+.roi-confirm .roi-start{background:#2e8b57;color:#fff}
+.roi-confirm .roi-start:hover{background:#26774a}
+
 #confirmModal .modal-dialog-centered {
     align-items: flex-start !important;
     min-height: auto !important;
@@ -238,6 +249,12 @@
                         <div class="camera-wrapper">
 
                             <canvas id="canvas-{{ c[0] }}" class="camera-canvas" width="1280" height="720"></canvas>
+
+                            <div class="roi-confirm" id="roi-confirm-{{ c[0] }}" role="group" aria-label="Confirm the protected area for {{ c[1] }}" hidden>
+                                <span class="roi-confirm-text" id="roi-confirm-text-{{ c[0] }}"></span>
+                                <button type="button" class="roi-redraw" onclick="redrawReplayROI('{{ c[0] }}')">Redraw</button>
+                                <button type="button" class="roi-start" id="roi-start-{{ c[0] }}" onclick="confirmReplayROI('{{ c[0] }}')">Start</button>
+                            </div>
 
                             <div
                                 id="cameraOverlay-{{ c[0] }}"
@@ -415,8 +432,41 @@ function clock(seconds) {
   const s = Math.floor(seconds);
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
+// The confirmation pill: shown while a drawn protected area waits on the first frame. It gives the area in the
+// video's own pixels so it can be matched exactly, and processing starts only after Start.
+function updateRoiConfirm(cameraId) {
+  const r = replays[cameraId];
+  const pill = document.getElementById(`roi-confirm-${cameraId}`);
+  const show = Boolean(r && r.roi && r.frameReady && !r.started && !r.failed);
+  pill.hidden = !show;
+  if (!show) return;
+  const {canvas} = cameraInstances[cameraId];
+  const sx = canvas.width / 480, sy = canvas.height / 270;
+  const area = `x ${Math.round(r.roi.x1 * sx)}–${Math.round(r.roi.x2 * sx)}, y ${Math.round(r.roi.y1 * sy)}–` +
+               `${Math.round(r.roi.y2 * sy)}`;
+  const text = document.getElementById(`roi-confirm-text-${cameraId}`);
+  text.textContent = r.confirmed && !r.uploaded ? `${area} · after upload` : area;
+  text.title = `Protected area in video pixels (${canvas.width}×${canvas.height}): ${area}`;
+  document.getElementById(`roi-start-${cameraId}`).hidden = r.confirmed;
+}
+function confirmReplayROI(cameraId) {
+  const r = replays[cameraId];
+  if (!r || !r.roi || r.started || r.failed) return;
+  r.confirmed = true;
+  updateReplayBar(cameraId);
+  maybeStartReplay(cameraId);
+}
+function redrawReplayROI(cameraId) {
+  const r = replays[cameraId];
+  if (!r || r.started) return;
+  r.roi = null;
+  r.confirmed = false;
+  drawSetupFrame(cameraId);
+  updateReplayBar(cameraId);
+}
 function updateReplayBar(cameraId) {
   const r = replays[cameraId];
+  updateRoiConfirm(cameraId);
   const bar = document.getElementById(`replay-bar-${cameraId}`);
   bar.hidden = !r;
   if (!r) return;
@@ -445,10 +495,13 @@ function updateReplayBar(cameraId) {
     message = r.upload?.done ? 'Upload complete. Preparing the video on the server…'
         : `Uploading ${MB(sent)} of ${MB(size)} MB (${Math.floor(100 * fraction)}%)`;
     if (r.frameReady && !r.roi) message += ' · Draw the protected area on the first frame';
+    else if (r.roi && !r.confirmed) message += ' · Check the protected area, then press Start';
     else if (r.roi) message += ' · Processing starts when the upload finishes';
   } else if (!r.roi) {
-    message = r.frameReady ? 'Draw the protected area on the first frame to start processing.'
+    message = r.frameReady ? 'Draw the protected area on the first frame.'
         : 'Upload complete. Loading the first frame…';
+  } else if (!r.confirmed) {
+    message = 'Check the protected area: drag again or Redraw to change it, then press Start.';
   } else {
     message = 'Starting…';
   }
@@ -530,7 +583,7 @@ async function mp4Chosen(cameraId, input) {
   instance.ctx.clearRect(0, 0, instance.canvas.width, instance.canvas.height);
   updateStrip(cameraId, null);
   const r = replays[cameraId] = {file, url: URL.createObjectURL(file), video: null, frameReady: false, roi: null,
-                                 draft: null, uploaded: false, started: false, ended: false, failed: null,
+                                 confirmed: false, draft: null, uploaded: false, started: false, ended: false, failed: null,
                                  duration: NaN, elapsed: NaN, upload: null, transfer: null};
   setDescription(cameraId, `MP4 · ${file.name}`);
   showCameraOverlay(cameraId, 'Loading the first frame…');
@@ -604,24 +657,25 @@ function uploadReplay(cameraId, r) {
     updateReplayBar(cameraId);
   });
 }
-// 2. A valid protected area on the first frame and a finished upload start processing from the first frame.
+// 2. A protected area drawn on the first frame, confirmed with Start, and a finished upload start processing
+// from the first frame. Drawing again before Start replaces the area (and asks for Start again).
 function setupRoiDrawn(cameraId, roi) {
   const r = replays[cameraId];
   if (!r || r.started || r.failed) return;
   r.roi = roi;
+  r.confirmed = false;
   drawSetupFrame(cameraId);
   updateReplayBar(cameraId);
-  maybeStartReplay(cameraId);
 }
 async function maybeStartReplay(cameraId) {
   const r = replays[cameraId];
-  if (!r || r.started || r.failed || !r.uploaded || !r.roi) return;
+  if (!r || r.started || r.failed || !r.uploaded || !r.roi || !r.confirmed) return;
   r.started = true;
   try {
     await saveReplayROI(cameraId, r.roi);
   } catch (error) {
     if (replays[cameraId] !== r) return;
-    r.started = false; r.roi = null;
+    r.started = false; r.roi = null; r.confirmed = false;
     drawSetupFrame(cameraId);
     const text = document.getElementById(`replay-text-${cameraId}`);
     updateReplayBar(cameraId);
@@ -1145,6 +1199,7 @@ function resetROI(cameraId){
     if (settingUp(cameraId)) {
         // Not processed yet: clear the area drawn on the first frame.
         replays[cameraId].roi = null;
+        replays[cameraId].confirmed = false;
         drawSetupFrame(cameraId);
         updateReplayBar(cameraId);
         closeConfirmModal();
