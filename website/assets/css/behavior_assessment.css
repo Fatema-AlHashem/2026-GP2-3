@@ -247,3 +247,9 @@
     cursor:pointer;
 }
 .ba-filter button[aria-pressed="true"]{background:#35507a;border-color:#35507a;color:#fff;}
+
+/* Keep the tooltip on its own row when it opens inside the Monitoring popup. */
+#alertModal .ba-head { flex-wrap: wrap; }
+#alertModal .ba-heading { overflow-wrap: normal; word-break: normal; }
+#alertModal .ba-info { flex: 0 0 20px; }
+#alertModal .ba-tip { position: static; flex: 0 0 100%; box-sizing: border-box; }
