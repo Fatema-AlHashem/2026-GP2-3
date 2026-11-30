@@ -1,5 +1,5 @@
 """Camera-local attention and qualifying appearances. Only a confirmed Managed UID can share Watch."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 
@@ -144,10 +144,17 @@ class AttentionRecord:
     absent_since: int = -1
     departure_frame: int = -1
     unverified_return_frame: int = -1
+    # Verified absences of a confirmed person, [first absent frame, return frame or None] (DAE attribution of
+    # visits made under an unconfirmed track), and the (absence, departure) pairs already credited.
+    absent_frame: int = -1
+    absences: list = field(default_factory=list)
+    credited_absences: set = field(default_factory=set)
 
     def end_departure(self, returned_at):
         if 0 <= self.departure_frame <= returned_at or self.unverified_return_frame == returned_at:
             self.qualified_here = False
+            if self.departure_frame >= 0 and self.absences and self.absences[-1][1] is None:
+                self.absences[-1][1] = returned_at
         self.absent_since = self.departure_frame = self.unverified_return_frame = -1
 
 
@@ -194,8 +201,12 @@ class ThreatLedger:
     def seal(self, subject, reason, **extra):
         """Move a provisional record into the pending pool (nothing is credited or deleted)."""
         row = self.records.pop(subject, None)
-        if row is not None and (row.total_us or row.occurrences or row.uncertain_us):
+        # A departed provisional visit is kept even without attention: it may be a separate appearance of a person
+        # that identity evidence (watch-transfer proof) can later attribute.
+        if row is not None and (row.total_us or row.occurrences or row.uncertain_us
+                                or (reason == 'departed' and self.visits.get(subject))):
             item = {'subject': subject, 'row': row, 'reason': reason, 'sealed_us': self.previous_frame or 0,
+                    'sealed_frame': self.frame_number,
                     'candidates': dict(self.candidates.get(subject, {})),
                     'verified': set(self.verified.get(subject, ())),
                     'visits': [list(v) for v in self.visits.get(subject, [])], **extra}
@@ -247,8 +258,19 @@ class ThreatLedger:
             r = item['row']
             row.total_us += r.total_us
             row.uncertain_us += r.uncertain_us
+            appearance = 0
             if departed_ok:
-                row.occurrences += r.occurrences          # a departed visit is a separate appearance
+                # A departed unconfirmed visit is a separate appearance only if it began while this person was in
+                # a verified absence (otherwise it was part of an appearance already counted); one appearance per
+                # departure event that ended it.
+                start = min((v[0] for v in item['visits']), default=None)
+                gap = next((k for k, (a, b) in enumerate(row.absences)
+                            if start is not None and a <= start and (b is None or start < b)), None)
+                key = (gap, item.get('sealed_frame'))
+                if gap is not None and key not in row.credited_absences:
+                    row.credited_absences.add(key)
+                    appearance = 1
+                    row.occurrences += 1
             elif r.occurrences:
                 # same appearance as the confirmed part: never count it twice
                 row.occurrences += 0 if row.qualified_here else r.occurrences
@@ -257,7 +279,8 @@ class ThreatLedger:
             self.visits[target] = sorted(mine + item['visits'])
             self._emit('pending_recovered', target, source=item['subject'], reason=item['reason'],
                        evidence='watch_transfer_verified', recovered_attention_s=r.total_us / 1e6,
-                       recovered_occurrences=r.occurrences, attention_s=row.total_us / 1e6,
+                       recovered_occurrences=appearance if departed_ok else r.occurrences,
+                       attention_s=row.total_us / 1e6,
                        occurrences=row.occurrences)
         self.pending = keep
 
@@ -276,6 +299,8 @@ class ThreatLedger:
             row.last_attention = row.absent_since = row.unverified_return_frame = -1
             if departure_rule is not None and departure_rule != self.departure_rule:
                 row.departure_frame = -1
+                if row.absences and row.absences[-1][1] is None:
+                    row.absences[-1][1] = self.frame_number
         if departure_rule is not None:
             self.departure_rule = departure_rule
         self._emit('stream_disconnect', departure_rule=[self.departure_rule.mode, self.departure_rule.value],
@@ -372,6 +397,7 @@ class ThreatLedger:
                 continue
             if row.absent_since < 0:
                 row.absent_since = position
+                row.absent_frame = frame
             if position - row.absent_since >= interval:
                 reason = 'empty_scene' if (empty and not visible) else 'edge_exit'
                 if not subject.startswith('P'):
@@ -379,6 +405,7 @@ class ThreatLedger:
                     self.seal(subject, 'departed', departure_reason=reason)
                 elif row.departure_frame < 0:
                     row.departure_frame = frame
+                    row.absences.append([row.absent_frame if row.absent_frame >= 0 else frame, None])
                     self._emit('departure_confirmed', subject, reason=reason,
                                rule=[self.departure_rule.mode, self.departure_rule.value],
                                absent_for=(position - row.absent_since + 1) if frame_based
@@ -391,6 +418,7 @@ class ThreatLedger:
             if (not frame_based and consecutive and row.departure_frame < 0 <= row.absent_since
                     and position - row.absent_since >= interval):
                 row.departure_frame = frame
+                row.absences.append([row.absent_frame if row.absent_frame >= 0 else frame, None])
                 self._emit('departure_confirmed', subject, reason='return_frame',
                            rule=[self.departure_rule.mode, self.departure_rule.value],
                            absent_for=(position - row.absent_since) / 1e6,
@@ -408,9 +436,10 @@ class ThreatLedger:
             # appearance, counted independently of head orientation and CAD. It is counted on the first frame of
             # an appearance in which the subject is visible and not under identity review; another one only
             # after a verified departure (row.end_departure resets qualified_here). A provisional track's
-            # appearance reaches a Person ID only through the existing identity-evidence paths (merge on Re-ID
-            # confirmation of the same track, or pending records credited with watch-transfer proof).
-            if not row.qualified_here and subject not in suspended:
+            # appearance reaches a Person ID only through the existing identity-evidence paths: on merge (Re-ID
+            # confirmation of the same track) the person counts on its next frame if it had departed; a departed
+            # unconfirmed visit is credited from the pending pool only with watch-transfer proof (attribute_pending).
+            if subject.startswith('P') and not row.qualified_here and subject not in suspended:
                 row.occurrences += 1
                 row.qualified_here = True
                 self._emit('occurrence', subject, occurrences=row.occurrences,
