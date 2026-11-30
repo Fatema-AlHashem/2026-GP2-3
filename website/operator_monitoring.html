@@ -1189,6 +1189,12 @@ async function checkAlerts() {
             for (const alert of result.alerts || []) {
                 if (alert.id <= lastAlertId) continue;
                 lastAlertId = alert.id;
+                if (Number(alert.level) === 3) {
+                    const reason = alert.reason || '';
+                    const replay = reason.includes(' [MP4 replay at ');
+                    const demo = replay && reason.endsWith(' [Demo SMS simulated]');
+                    if (!replay || demo) watchSms(alert.id, demo);
+                }
                 pendingWarnings.push(alert);
             }
             const notice = document.getElementById('alertModal');
@@ -1201,8 +1207,10 @@ async function checkAlerts() {
         }
     } finally { fetchingAlerts = false; }
 }
-checkAlerts();
-setInterval(checkAlerts, 1000);   // PBI-14: alerts on the dashboard within 3 s (one indexed query per second)
+document.addEventListener('DOMContentLoaded', () => {
+    checkAlerts();
+    setInterval(checkAlerts, 1000);
+}, {once:true});   // PBI-14: alerts on the dashboard within 3 s (one indexed query per second)
 
 // Level 3 only: what happened to the SMS for the Field Security Officers (queued, sent, delivered or failed).
 let smsWatch = null;
@@ -1255,7 +1263,6 @@ function showAlert(data){
     clearTimeout(smsWatch);
     document.getElementById("alertSms").style.display = "none";
     if (!high) return;
-    if (data.id && !(data.reason || '').includes(' [MP4 replay at ')) watchSms(data.id);
     let sound = document.getElementById("alertSound");
     sound.pause();
     sound.currentTime = 0;

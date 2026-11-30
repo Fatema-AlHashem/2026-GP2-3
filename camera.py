@@ -222,6 +222,8 @@ def publish_hand_alert(replay_mode, *, monitoring_replay=False, **alert):
     if ENABLE_HAND_ALERTS and (not replay_mode or monitoring_replay):
         if alert.get('level') not in (2, 3):
             return None
+        if replay_mode and monitoring_replay and alert['level'] == 3 and os.getenv('EYECEPT_MP4_SMS_DEMO') == '1':
+            alert['reason'] += ' [Demo SMS simulated]'
         alert_id = create_alert(**alert)
         if replay_mode:
             return alert_id
