@@ -18,12 +18,26 @@ There are **two ways to evaluate Eyecept**. Examiners only need the first.
 ## 1. Features and roles
 
 - Person detection (YOLOv8n) with BoT-SORT tracking and Managed Re-ID (OSNet), so one person keeps one identity across occlusion and re-entry.
-- Head orientation (DirectMHP-S) and hand detection (YOLOv9 WholeBody ONNX) with hand-to-person association.
-- Behaviour layer: occurrences, departures, graded threat levels (persistent Watch border), alerts with evidence and video clips, Security Analysis page.
+- Head orientation (DirectMHP-S) and hand detection (PINTO YOLOv9-E Wholebody28 ONNX, confidence 0.25) with head- and hand-to-person association.
+- Behaviour layer: Cumulative Attention Duration (CAD), Distinct Appearance Episodes (DAE), verified departures and three threat levels (see 1.1), alerts with snapshot and H.264 clip, Security Analysis page.
 - **Final Monitoring page:** one card per camera, each with its own live stream and its own MP4 analysis, so live cameras and uploaded videos are processed independently; compact identity strip under each video.
 - **MP4 analysis:** upload a file, the region of interest (ROI) is applied automatically, progress is shown, the annotated MP4 can be saved and downloaded.
 - **Camera sources:** IP cameras (host names, credentials and stream paths are detected when you register the camera), USB cameras and **browser USB webcams** (the browser of the person using the site streams its webcam to the server).
-- Password-reset e-mails through a configurable transport: SMTP or an HTTPS e-mail API (Resend, Brevo, Mailjet, SMTP2GO, MailerSend, ...), with automatic fall-back between providers; optional Level 3 SMS through the Android SMS Gateway, sent in the background so cameras never wait.
+- Password-reset e-mails through a configurable transport: SMTP or an HTTPS e-mail API (Resend, Brevo, Mailjet, SMTP2GO, MailerSend, ...), with automatic fall-back between providers; optional Level 3 SMS through the Android SMS Gateway, sent in the background so cameras never wait (one message per officer and alert, retries, delivery state read back and shown to the operator as a short notice with the camera name).
+- Evidence (snapshots, clips, uploads, backups) can be encrypted at rest with AES-256-GCM (`EYECEPT_MEDIA_ENCRYPTION`: required on the hosted server, automatic when a key exists locally).
+
+### 1.1 Threat levels
+
+| Level | Condition | Result |
+|---|---|---|
+| **Level 1 (Watch)** | Confirmed person with CAD ≥ 50 s **and** DAE ≥ 3 in that camera | Highlighted on the Monitoring page; no alert record, no SMS; Watch is shared with other cameras after identity verification |
+| **Level 2 (Notify)** | Person under Watch with CAD ≥ 91 s in that camera | Medium alert with snapshot and clip; no SMS |
+| **Level 3 (Alarm)** | A hand box at least 15 % inside the protected ROI (independent of Levels 1–2) | High alert with snapshot and clip; SMS to Field Security Officers for live cameras when SMS is enabled |
+
+- **CAD** adds the time in which the head faces the ROI (entry ≤ 20°, kept while ≤ 30°).
+- **DAE** counts separate appearances of a confirmed person, independently of head direction and CAD. Another appearance needs a verified departure (two fresh frames plus scene evidence) and a return.
+- A visit made before the identity was confirmed counts only with identity evidence.
+- An MP4 analysed on the Monitoring page raises the same alerts, labelled `[MP4 replay at … s]`. It never sends a real SMS; with `EYECEPT_MP4_SMS_DEMO=1` the operator sees a simulated SMS notice instead.
 
 | Role | Can do |
 |---|---|
@@ -132,6 +146,7 @@ EMAIL_PASS=<SMTP password>
 EMAIL_SMTP_HOST=<SMTP host>          # default smtp.gmail.com
 EMAIL_SMTP_PORT=587,465              # fall-back ports
 EYECEPT_SMS_ENABLED=1                # Level 3 SMS (default off)
+EYECEPT_MP4_SMS_DEMO=1               # simulated SMS notice for Monitoring MP4 Level 3 alerts (no SMS is sent)
 SMSGATE_URL=...  SMSGATE_USERNAME=...  SMSGATE_PASSWORD=...   # Android SMS Gateway: local server, Tailscale address or cloud API
 EYECEPT_FIELD_INITIAL_PASSWORD=<initial password for Field users>
 ```
@@ -144,7 +159,7 @@ Without e-mail settings the system still works; only password-reset codes and e-
 
 ## 6. Linux GPU server (how the hosted site is deployed)
 
-Not needed for examination. The `deploy/` folder holds the provider-independent NVIDIA deployment scripts; see `deploy/README.md` (install with `deploy/ops/install.sh`, create the first Admin with `deploy/ops/bootstrap.py`). The `deploy/` folder holds the provider-independent scripts and pinned Linux dependencies; the application source is the repository root itself..
+Not needed for examination. The `deploy/` folder holds the provider-independent NVIDIA deployment scripts and pinned Linux dependencies; the application source is the repository root itself. See `deploy/README.md` (install with `deploy/ops/install.sh`, create the first Admin with `deploy/ops/bootstrap.py`). The service runs under systemd with gunicorn and checks at start-up that the models run on the GPU.
 
 ## 7. Troubleshooting
 
@@ -180,4 +195,15 @@ Uploading a video and drawing its protected area starts replay processing. Eyece
 - Annotated video: `debug_reports/annotated_videos/videos/new/` under the application directory.
 - Per-frame measurements: `debug_reports/annotated_videos/metadata/new/`, with the same filename stem and a `.jsonl` extension.
 
-On Windows edit `SAVE_PROCESSED_MP4` in `run_project.bat`. On Linux set `SAVE_PROCESSED_MP4=1` (enabled, the default) or `SAVE_PROCESSED_MP4=0` in the service environment. On the hosted installations use `/srv/eyecept/config/eyecept.env` for production and `/srv/eyecept/config/eyecept-t2.env` for diagnostics, then restart the corresponding service when idle. This setting applies only to individual Monitoring MP4 uploads.
+On Windows edit `SAVE_PROCESSED_MP4` in `run_project.bat`. On Linux set `SAVE_PROCESSED_MP4=1` (enabled, the default) or `SAVE_PROCESSED_MP4=0` in the service environment. On a hosted installation set it in the service's environment file and restart the service when it is idle. This setting applies only to individual Monitoring MP4 uploads.
+
+## Evaluation
+
+The evaluation is reported in Chapter 5 of the project report. It covers person, hand and head detection; tracking and Managed Re-ID; association; end-to-end alert levels on recorded IP and USB videos; departure robustness; Level 1/2 activation; ROI representativeness; SMS and e-mail; evidence and security; user acceptance; and the non-functional requirements.
+
+On the hosted NVIDIA RTX A6000 server:
+- alerts appeared within 3 s of the Level 3 decision in 6 of 6 live trials (0.19–1.30 s);
+- mean AI inference was 54–86 ms per frame with two live cameras;
+- the dashboard was available 99.27 % of an 8-hour period.
+
+The final release passed the project's automated test suite (630 passed, 34 skipped; the suite is part of the project submission files, not of this repository).
