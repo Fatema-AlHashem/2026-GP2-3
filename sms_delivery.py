@@ -21,7 +21,7 @@ log = logging.getLogger('eyecept.sms')
 
 RETRY_DELAYS = (3.0, 15.0)                 # after a failure that certainly did not reach the gateway
 STATE_CHECKS = (4.0, 10.0, 25.0, 60.0, 120.0)  # seconds after acceptance at which the phone's state is read
-FINAL_STATES = {'Sent': 'sent', 'Delivered': 'delivered', 'Failed': 'failed'}
+FINAL_STATES = {'Processed': 'processed', 'Sent': 'sent', 'Delivered': 'delivered', 'Failed': 'failed'}
 
 
 def _classify(exc):
@@ -164,7 +164,7 @@ class SmsDispatcher:
                     reasons = [r.get('error') for r in info.get('recipients') or [] if r.get('error')]
                     detail = ('phone reported: ' + str(reasons[0])[:100]) if reasons else 'phone reported a failure'
                 self.update(job['alert_id'], job['user_id'], state, job['attempts'], detail)
-                if state != 'sent':
+                if state not in ('sent', 'processed'):
                     return None  # delivered or failed: final
         if job['checks'] < len(self.state_checks):
             return self.state_checks[job['checks']] - self.state_checks[job['checks'] - 1], 'check'
@@ -189,6 +189,17 @@ def dispatcher():
 def queue_level3_sms(alert_id, recipients, message):
     """Hand a stored Level 3 alert to the background sender; never blocks on the gateway."""
     try:
+        identity, separator, _ = message.partition(' - Level 3 Alarm:')
+        if separator:
+            from contextlib import closing
+            from model.db import get_connection
+            with closing(get_connection()) as conn:
+                row = conn.execute("SELECT c.name FROM alerts a LEFT JOIN cameras c ON c.id = a.camera_id "
+                                   "WHERE a.id = ?", (alert_id,)).fetchone()
+            camera_name = row[0] if row and row[0] else 'Unknown camera'
+            person = identity if identity.startswith('Person ') and identity[7:].isdigit() else 'Unconfirmed'
+            message = (f'Level 3 Alarm\nCamera: {camera_name}\nPerson: {person}\n'
+                       'Reason: Hand entered protected ROI.')
         return dispatcher().submit(alert_id, recipients, message)
     except Exception:
         log.exception('SMS for alert %s could not be queued', alert_id)
