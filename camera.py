@@ -197,6 +197,23 @@ HAND_MEDIUM_TIME_LIMIT = 3
 HAND_HIGH_TIME_LIMIT = 5
 HAND_LOST_GRACE = 3.0
 
+# Head attention toward the protected ROI: a person starts attending when the smoothed 2D angle between the head
+# direction and the ROI is at most ATTENTION_ENTRY_DEG, and stops after it stays above ATTENTION_EXIT_DEG for 0.2 s.
+# 25/35 degrees (previously 20/30) was chosen on the supplied IP/USB recordings and the scripted T3 trials: it also
+# recognises natural viewing (looking down or slightly sideways at the object), while the time credited to people who
+# face each other across the object grows only slightly. EYECEPT_ATTENTION_ENTRY_DEG / EYECEPT_ATTENTION_EXIT_DEG
+# override it (0 < entry < exit <= 90).
+def _attention_angles(default=(25.0, 35.0)):
+    try:
+        entry = float(os.getenv('EYECEPT_ATTENTION_ENTRY_DEG', default[0]))
+        exit_ = float(os.getenv('EYECEPT_ATTENTION_EXIT_DEG', default[1]))
+    except ValueError:
+        return default
+    return (entry, exit_) if 0 < entry < exit_ <= 90 else default
+
+
+ATTENTION_ENTRY_DEG, ATTENTION_EXIT_DEG = _attention_angles()
+
 # =========================
 # Head 
 # =========================
@@ -664,7 +681,7 @@ def roi_debug_update(state, timestamp, fresh, head, roi, matched_track):
         state['mode'] = 'UNCERTAIN (2D)'
         return
     if state['mode'] in ('ATTENDING', 'LOST / PAUSED'):
-        if error > 30:
+        if error > ATTENTION_EXIT_DEG:
             if state['away'] is None:
                 state['away'] = timestamp
             if timestamp - state['away'] >= .20:
@@ -674,7 +691,7 @@ def roi_debug_update(state, timestamp, fresh, head, roi, matched_track):
             state['mode'] = 'ATTENDING'
             if previous is not None and timestamp - previous <= max_gap:
                 state['total'] += max(0., timestamp-previous)
-    elif error <= 20:
+    elif error <= ATTENTION_ENTRY_DEG:
         state['mode'] = 'ATTENDING'
         state['away'] = None
     else:
@@ -4715,7 +4732,7 @@ def _generate_frames(source, camera_id=1, *, frame_source=None, result_callback=
                             subject = subjects_by_track[tid]
                             evidence = person_behaviour.head[subject]
                             error = evidence.get('angles')
-                            if evidence.get('mode') == 'ATTENDING' and error is not None and error <= 30:
+                            if evidence.get('mode') == 'ATTENDING' and error is not None and error <= ATTENTION_EXIT_DEG:
                                 attention_evidence[subject] = uncertain
                     roi_debug_by_track = {subject: dict(s) for subject, s in person_behaviour.head.items()}
                     for person in people_visual:

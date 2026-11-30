@@ -34,7 +34,7 @@ There are **two ways to evaluate Eyecept**. Examiners only need the first.
 | **Level 2 (Notify)** | Person under Watch with CAD ≥ 91 s in that camera | Medium alert with snapshot and clip; no SMS |
 | **Level 3 (Alarm)** | A hand box at least 15 % inside the protected ROI (independent of Levels 1–2) | High alert with snapshot and clip; SMS to Field Security Officers for live cameras when SMS is enabled |
 
-- **CAD** adds the time in which the head faces the ROI (entry ≤ 20°, kept while ≤ 30°).
+- **CAD** adds the time in which the head faces the ROI (entry ≤ 25°, kept while ≤ 35°; calibrated on the evaluation recordings, configurable with `EYECEPT_ATTENTION_ENTRY_DEG` / `EYECEPT_ATTENTION_EXIT_DEG`).
 - **DAE** counts separate appearances of a confirmed person, independently of head direction and CAD. Another appearance needs a verified departure (two fresh frames plus scene evidence) and a return.
 - A visit made before the identity was confirmed counts only with identity evidence.
 - An MP4 analysed on the Monitoring page raises the same alerts, labelled `[MP4 replay at … s]`. It never sends a real SMS; with `EYECEPT_MP4_SMS_DEMO=1` the operator sees a simulated SMS notice instead.
