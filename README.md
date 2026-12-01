@@ -4,7 +4,7 @@ Eyecept is a web-based, AI-assisted video-surveillance system for museums and ex
 
 ## 1. GitHub repository
 
-<https://github.com/Fatema-AlHashem/2025-GP1-3>. The final code is on the branch **`final-submission`**.
+<https://github.com/lanaabdullah1/2025-GP1-3>. The final code is on the branch **`final-submission`**.
 
 ---
 
