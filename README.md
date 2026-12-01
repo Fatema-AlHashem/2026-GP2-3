@@ -112,7 +112,7 @@ Double-click **`run_project.bat`** (or run `python main.py`), then open <http://
 ### 3.6 Set up users and a camera
 1. As Admin, open **Add User** and create a **Security Operator**. If you want SMS, also create a **Security Field** user with a phone number.
 2. Open **Add Camera**. Add either an **IP Camera** with its stream address, or a **USB Camera** with its device index (`0` is the default webcam).
-3. Sign in as the Security Operator, open **Monitoring** and test an MP4, webcam or IP camera as in Section 2. Locally, an IP camera on the same Wi-Fi network works directly.
+3. Sign in as the Security Operator, open **Monitoring**, and test an MP4, webcam, or IP camera as described in Section 2. For a local installation, an IP camera on the same network can be used provided that its stream is reachable from the Eyecept server.
 
 ### 3.7 Configuration (optional)
 No configuration is needed to run and test Eyecept. Optional settings go in a file named `.env` in the project folder (never commit it):
